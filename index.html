@@ -926,8 +926,8 @@ const learnerForm = (l = {}) => `<div class="grid2"><div class="field"><label>Su
  <div class="field"><label>Sex *</label><select name="sex">${optList([['M', 'Male (M)'], ['F', 'Female (F)']], l.sex)}</select></div><div class="field"><label>Register No. (SN)</label><input name="sn" type="number" value="${esc(l.sn)}"></div>
  <div class="field"><label>Parent / guardian name</label><input name="guardian_name" value="${esc(l.guardian_name)}"></div><div class="field"><label>Guardian phone (WhatsApp / SMS)</label><input name="guardian_phone" value="${esc(l.guardian_phone)}"></div>
  <div class="field"><label>Guardian email</label><input name="guardian_email" type="email" value="${esc(l.guardian_email)}"></div></div>`;
-PAGE_FN.results = async () => {
-  const c = curClass(); const head = pageHead('Results Entry', 'Type each mark (0–100) or <b>AB</b> if absent. Saves automatically.') + ctxBar();
+const resultsEnd = async () => {
+  const c = curClass(); const head = pageHead('Results Entry', 'Type each mark (0–100) or <b>AB</b> if absent. Saves automatically.') + ctxBar() + assessBar();
   if (!c) return head + needClass();
   const subs = subjectsOf(c.id); if (!subs.length) return head + `<div class="card"><h2>No subjects for ${esc(classLabel(c))}</h2><p>Add up to 9 subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
   const rows = computedClass(c.id), f3 = +c.form >= 3, ed = canManage(c);
@@ -940,7 +940,52 @@ PAGE_FN.results = async () => {
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}<th class="n">SAT</th><th class="n">PASSED</th><th class="n">TOTAL</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>RESULT</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 9}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div>
   <p class="muted" style="margin-bottom:0">${f3 ? 'Forms 3-5: POINTS = English grade + best 5 other subject grades (lower is better). ' : 'Forms 1-2: TOTAL = best 6 subjects. '}Pass = at least 6 subjects at grade 1-4${f3 ? ' with no fail among the counted subjects' : ''}.</p></div>`;
 };
+
+/* ---- T1 / T2 / Mid assessments (table: assessment_marks) ---- */
+const ASM = [['END', 'End of term'], ['T1', 'T1'], ['T2', 'T2'], ['MID', 'Mid']];
+const assessBar = () => `<div class="card noprint" style="padding:10px 14px"><div class="row"><b>Entering:</b>${ASM.map(([k, t]) => `<button class="btn ${(S.assess || 'END') === k ? 'gold' : 'ghost'}" data-as="${k}">${t}</button>`).join('')}<span class="muted">T1 = Test 1, T2 = Test 2, Mid = mid-term</span></div></div>`;
+function asmDemoInit() { if (!LIVE && !demo.assessment_marks) demo.assessment_marks = []; }
+async function loadAsm(c, kind) {
+  asmDemoInit(); S.asm = new Map(); const ids = subjectsOf(c.id).map(x => x.id); if (!ids.length) return;
+  const rows = await DB.select('assessment_marks', { subject_id: { in: ids }, term: +S.ctx.term, year: +S.ctx.year, kind });
+  rows.forEach(r => S.asm.set(r.learner_id + '|' + r.subject_id, r));
+}
+async function loadAsmAll(c) {
+  asmDemoInit(); S.asmAll = new Map(); S.asmKey = c.id + '|' + S.ctx.term + '|' + S.ctx.year; const ids = subjectsOf(c.id).map(x => x.id); if (!ids.length) return;
+  try { const rows = await DB.select('assessment_marks', { subject_id: { in: ids }, term: +S.ctx.term, year: +S.ctx.year }); rows.forEach(r => S.asmAll.set(r.kind + '|' + r.learner_id + '|' + r.subject_id, r)); } catch (e) { console.warn('assessment_marks not available', e); }
+}
+function asmFor(c, lid) {
+  if (!S.asmAll || !S.asmAll.size || S.asmKey !== c.id + '|' + S.ctx.term + '|' + S.ctx.year) return null;
+  const subs = subjectsOf(c.id), out = {};
+  ['T1', 'T2', 'MID'].forEach(k => out[k] = subs.map(x => { const r = S.asmAll.get(k + '|' + lid + '|' + x.id); return r ? (r.absent ? 'AB' : Number(r.mark)) : ''; }));
+  return out;
+}
+const asmHead = a => a ? '<th class="n">T1</th><th class="n">T2</th><th class="n">MID</th>' : '';
+const asmCells = (a, i) => a ? ['T1', 'T2', 'MID'].map(k => `<td class="n">${a[k][i] ?? ''}</td>`).join('') : '';
+PAGE_FN.results = async () => {
+  if (!S.assess || S.assess === 'END') return resultsEnd();
+  const c = curClass(), kind = S.assess, label = (ASM.find(a => a[0] === kind) || [])[1] || kind;
+  const head = pageHead('Results Entry', `Type each <b>${esc(label)}</b> mark (0–100) or <b>AB</b> if absent. Saves automatically.`) + ctxBar() + assessBar();
+  if (!c) return head + needClass();
+  const subs = subjectsOf(c.id); if (!subs.length) return head + `<div class="card"><h2>No subjects for ${esc(classLabel(c))}</h2><p>Add subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
+  await loadAsm(c, kind);
+  const rows = computedClass(c.id);
+  const th = subs.map(x => `<th class="n">${esc(x.name)}</th>`).join('');
+  const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map(x => { const e = S.asm.get(r.id + '|' + x.id), m = e ? (e.absent ? 'AB' : Number(e.mark)) : ''; return `<td class="n"><input class="mk ${gradeCls(m === '' ? null : m)}" data-l="${r.id}" data-s="${x.id}" value="${m}" ${canEditSubject(x, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="decimal"></td>`; }).join('')}</tr>`).join('');
+  return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))} · ${esc(label)}</b><span class="muted">Class size: ${rows.length}</span><span id="saveState" class="muted"></span></div>
+  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}</tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 3}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div></div>`;
+};
+async function saveAssess(inp) {
+  const lid = inp.dataset.l, sid = inp.dataset.s, kind = S.assess, raw = inp.value, v = parseMark(raw), key = lid + '|' + sid, ex = S.asm.get(key);
+  const st = $('#saveState'); if (raw.trim() !== '' && v === null) { toast('Enter a mark from 0 to 100, or AB for absent', true); inp.value = ex ? (ex.absent ? 'AB' : Number(ex.mark)) : ''; return; }
+  if (st) st.textContent = 'Saving…';
+  if (v === null) { if (ex) { await DB.remove('assessment_marks', ex.id); S.asm.delete(key); } }
+  else { const [row] = await DB.upsert('assessment_marks', { school_id: S.school.id, learner_id: lid, subject_id: sid, term: +S.ctx.term, year: +S.ctx.year, kind, mark: v === 'AB' ? null : v, absent: v === 'AB' }, 'learner_id,subject_id,term,year,kind'); S.asm.set(key, row); }
+  inp.value = v === null ? '' : v; inp.className = 'mk ' + gradeCls(v);
+  if (st) { st.textContent = 'Saved ✓'; setTimeout(() => { if (st.textContent === 'Saved ✓') st.textContent = ''; }, 1500); }
+}
 async function saveMark(inp) {
+  if (S.assess && S.assess !== 'END') return saveAssess(inp);
   const c = curClass(), lid = inp.dataset.l, sid = inp.dataset.s, raw = inp.value, v = parseMark(raw), key = lid + '|' + sid, ex = S.results.get(key);
   const st = $('#saveState'); if (raw.trim() !== '' && v === null) { toast('Enter a mark from 0 to 100, or AB for absent', true); const o = ex ? (ex.absent ? 'AB' : ex.mark) : ''; inp.value = o ?? ''; return; }
   if (st) st.textContent = 'Saving…';
@@ -958,6 +1003,7 @@ function refreshComputed(c) {
 }
 PAGE_AFTER.results = el => { setTimeout(() => liveMarkCells(), 0);
   const c = curClass(); if (!c) return;
+  el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
   el.addEventListener('change', e => { if (e.target.classList.contains('mk')) guard(() => saveMark(e.target)); });
   el.addEventListener('keydown', e => {
     if (!e.target.classList.contains('mk')) return;
@@ -1011,20 +1057,21 @@ function slipHTML(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, size, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox" src="${stSrc}" alt="">` : '';
   const f3 = +form >= 3;
   const trs = subs.map((s, i) => { const m = comp.marks ? comp.marks[i] : d.marks[i]; const g = gradeOf(m, scale);
-    return `<tr><td>${esc(s)}</td><td class="n">${m === null || m === undefined ? '' : m}</td><td class="n">${m === 'AB' ? 'ABSENT' : (g ?? '')}</td><td>${m === 'AB' || g == null ? '' : esc(levelOf(g, scale))}</td><td>${g == null ? '' : esc(commentOf(g, scale))}</td></tr>`; }).join('');
+    return `<tr><td>${esc(s)}</td>${asmCells(d.asm, i)}<td class="n">${m === null || m === undefined ? '' : m}</td><td class="n">${m === 'AB' ? 'ABSENT' : (g ?? '')}</td><td>${m === 'AB' || g == null ? '' : esc(levelOf(g, scale))}</td><td>${g == null ? '' : esc(commentOf(g, scale))}</td></tr>`; }).join('');
   return `<div class="slip"><div class="hd"><img class="coa-s" src="${COA}" alt=""><b>REPUBLIC OF ZAMBIA</b><b>MINISTRY OF EDUCATION</b>${school.district ? `<b>${esc(school.district.toUpperCase())} DISTRICT</b>` : ''}<div class="s">${esc((school.name || '').toUpperCase())}</div></div>
   <h3>TERM ${term} RESULTS</h3>
   <div class="meta"><div><span>NAME:</span><b>${esc(fullName(learner))}</b></div><div><span>CLASS:</span><b>Form ${form} ${esc(cls)}</b></div><div><span>SEX:</span><b>${learner.sex || ''}</b></div><div><span>YEAR:</span><b>${year}</b></div>
   <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div><span>${f3 ? 'POINTS' : 'MARKS'}:</span><b>${f3 ? comp.points : comp.total}</b></div>
   <div><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
-  <table><thead><tr><th>SUBJECT</th><th class="n">MARK (%)</th><th class="n">GRADE</th><th>COMPETENCE LEVEL</th><th>REMARK</th></tr></thead><tbody>${trs}</tbody></table>
+  <table><thead><tr><th>SUBJECT</th>${asmHead(d.asm)}<th class="n">MARK (%)</th><th class="n">GRADE</th><th>COMPETENCE LEVEL</th><th>REMARK</th></tr></thead><tbody>${trs}</tbody></table>
   <div class="cm"><b>Class teacher's comment:</b> ${esc(teacherComment(+form, comp))}</div><div class="cm"><b>Head teacher's comment:</b> ${esc(headComment(+form, comp))}</div>
   <div class="sig" ${stampImg ? 'style="margin-top:84px"' : ''}><div>Class teacher: ${esc(classTeacher || '')}</div><div>Head teacher: ${esc(head || '')}</div><div>Date issued: ${fmtDate(issued)}</div></div>${stampImg}</div>`;
 }
-const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp });
+const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id) });
 PAGE_FN.print = async () => {
   S.stamp = await loadStamp(S.school.name);
   const c = curClass(); const head = pageHead('Report Forms', 'Print one learner, selected learners or the whole class.') + ctxBar(); if (!c) return head + needClass();
+  await loadAsmAll(c);
   const rows = computedClass(c.id), ct = classTermOf(c.id, S.ctx.term, S.ctx.year);
   const notReady = subjectsOf(c.id).some(s => !rows.some(r => r.marks[subjectsOf(c.id).indexOf(s)] !== null));
   return head + `<div class="card noprint"><div class="row"><span class="${notReady ? 'pill warn' : 'pill ok'}">${notReady ? 'NOT READY – some subjects have no marks yet' : 'READY TO PRINT'}</span><span class="muted">${rows.length} pages to print</span>
