@@ -786,9 +786,11 @@ document.addEventListener('click', async e => {
   if (t.dataset.demo) { lsSet('lme_demo_user', t.dataset.demo); return enterApp(demo.profiles.find(p => p.id === t.dataset.demo)); }
   if (t.dataset.auth) { e.preventDefault(); return authScreen(t.dataset.auth); }
   await guard(async () => {
-    const email = ($('#a_email') || {}).value, pass = ($('#a_pass') || {}).value;
+    const email = (($('#a_email') || {}).value || '').trim().toLowerCase(), pass = ($('#a_pass') || {}).value;
     if (t.id === 'a_login') { const lk = secLocked(); if (lk) return authScreen('login', `Too many failed attempts. Try again in ${lk} minute(s).`); const { data, error } = await sb.auth.signInWithPassword({ email, password: pass }); if (error) { if (/not confirmed/i.test(error.message)) return authScreen('login', 'Please click the confirmation link we emailed you, then sign in again.'); secFail(email, 'sign-in'); return authScreen('login', error.message); } secOK(); afterLogin(data.user); }
     if (t.id === 'a_signup') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return authScreen('signup', 'Please enter a valid email address, e.g. name@gmail.com');
+if (!($('#a_school') || {}).value) return authScreen('signup', 'Please choose your school.');
       if ((pass || '').length < 8) return toast('Password must be 8+ characters', true);
       const sch = ($('#a_school') || {}).value; if (!sch) return toast('Choose your school', true);
       const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0], data: { full_name: $('#a_name').value, phone: $('#a_phone').value } } });
