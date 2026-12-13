@@ -408,6 +408,12 @@ body.phone .page{min-width:0}
 #zoomBox span{min-width:44px;text-align:center;font-size:12px;font-weight:700}
 #toasts{bottom:64px}
 @media print{#zoomBox{display:none!important}}
+#app .tile-grid{display:none}
+@supports not selector(:popover-open){#app .tile-grid{display:grid}}
+#menubar .dd-pair{display:flex;gap:8px}
+body.phone #menubar{gap:6px;padding:8px}
+body.phone #menubar .dd-pair{gap:6px}
+body.phone #menubar .dd-toggle{padding:7px 11px;font-size:13px;gap:5px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -2309,14 +2315,20 @@ function renderParentPortal() {
       let name = 'Main', links = [];
       const flush = () => { if (!links.length) return; const holder = document.createElement('span'); bar.appendChild(holder); links.forEach(a => holder.appendChild(a)); makeMenu(holder, links, name); links = []; };
       [...side.children].forEach(c => { if (c.classList.contains('grp')) { flush(); name = c.textContent; } else links.push(c.cloneNode(true)); });
-      flush(); markActive();
+      flush();
+      /* "Open a tool" sits right after the last section menu */
+      const tools = [...side.querySelectorAll('a')].filter(x => !['home', 'panel'].includes(x.dataset.k)).map(x => x.cloneNode(true));
+      if (tools.length) { const holder = document.createElement('span'); bar.appendChild(holder); tools.forEach(x => holder.appendChild(x)); makeMenu(holder, tools, 'Open a tool'); 
+        /* keep it on the same line as the menu before it (Ministry) */
+        const pair = document.createElement('span'); pair.className = 'dd-pair'; bar.insertBefore(pair, holder.previousSibling); pair.append(pair.nextSibling, holder); }
+      markActive();
     }
     /* control panel tiles and main-menu cards */
     document.querySelectorAll('#root .tile-grid,#root .menu-grid,#root .row,#root .tabs,#root td,#root .page-h').forEach(box => {
       if (box.closest(SKIP) || box.querySelector(':scope>.dd-toggle')) return;
       const items = [...box.querySelectorAll(box.classList.contains('tabs') ? ':scope>button' : BTN)];
       if (items.length < 2) return;
-      if (box.classList.contains('tile-grid')) { box.style.display = 'block'; makeMenu(box, items, 'Open a tool'); return; }
+      if (box.classList.contains('tile-grid')) return;   // now in the menu bar
       if (box.classList.contains('menu-grid')) { box.style.display = 'block'; makeMenu(box, items, 'Choose a service'); return; }
       makeMenu(box, items, labelFor(box, items));
     });
