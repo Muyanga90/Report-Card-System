@@ -569,6 +569,16 @@ const CFG = window.LME_CONFIG || {};
 const LIVE = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
 const sb = LIVE ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
 const PROVINCES = ['Central','Copperbelt','Eastern','Luapula','Lusaka','Muchinga','Northern','North-Western','Southern','Western'];
+const DISTRICTS = {"Central": ["Chibombo", "Chisamba", "Chitambo", "Kabwe", "Kapiri Mposhi", "Luano", "Mkushi", "Mumbwa", "Ngabwe", "Serenje", "Shibuyunji"], "Copperbelt": ["Chililabombwe", "Chingola", "Kalulushi", "Kitwe", "Luanshya", "Lufwanyama", "Masaiti", "Mpongwe", "Mufulira", "Ndola"], "Eastern": ["Chadiza", "Chama", "Chasefu", "Chipangali", "Chipata", "Kasenengwa", "Katete", "Lumezi", "Lundazi", "Lusangazi", "Mambwe", "Nyimba", "Petauke", "Sinda", "Vubwi"], "Luapula": ["Chembe", "Chiengi", "Chifunabuli", "Chipili", "Kawambwa", "Lunga", "Mansa", "Milenge", "Mwansabombwe", "Mwense", "Nchelenge", "Samfya"], "Lusaka": ["Chilanga", "Chongwe", "Kafue", "Luangwa", "Lusaka", "Rufunsa"], "Muchinga": ["Chinsali", "Isoka", "Kanchibiya", "Lavushimanda", "Mafinga", "Mpika", "Nakonde", "Shiwang'andu"], "Northern": ["Chilubi", "Kaputa", "Kasama", "Lunte", "Lupososhi", "Luwingu", "Mbala", "Mporokoso", "Mpulungu", "Mungwi", "Nsama", "Senga Hill"], "North-Western": ["Chavuma", "Ikelenge", "Kabompo", "Kalumbila", "Kasempa", "Manyinga", "Mufumbwe", "Mushindamo", "Mwinilunga", "Solwezi", "Zambezi"], "Southern": ["Chikankata", "Chirundu", "Choma", "Gwembe", "Itezhi-Tezhi", "Kalomo", "Kazungula", "Livingstone", "Mazabuka", "Monze", "Namwala", "Pemba", "Siavonga", "Sinazongwe", "Zimba"], "Western": ["Kalabo", "Kaoma", "Limulunga", "Luampa", "Lukulu", "Mitete", "Mongu", "Mulobezi", "Mwandi", "Nalolo", "Nkeyema", "Senanga", "Sesheke", "Shangombo", "Sikongo", "Sioma"]};
+const opt = (v, t, cur) => `<option value="${v.replace(/"/g, '&quot;')}" ${v === cur ? 'selected' : ''}>${t.replace(/</g, '&lt;')}</option>`;
+const distOpts = (p, cur) => opt('', p ? '— choose district —' : '— choose province first —') + (DISTRICTS[p] || []).map(d => opt(d, d, cur)).join('');
+document.addEventListener('change', async e => {
+  const t = e.target, q = id => document.getElementById(id);
+  if (t.name === 'province') { const d = t.closest('.grid2').querySelector('[name=district]'); if (d) d.innerHTML = distOpts(t.value); }
+  if (t.id === 'a_prov') q('a_dist').innerHTML = distOpts(t.value);
+  if (t.id === 'a_type') { const v = t.value; q('a_distW').hidden = v === 'province_admin'; q('a_schW').hidden = v !== 'teacher'; q('a_newW').hidden = v !== 'school_admin'; }
+  if ((t.id === 'a_prov' || t.id === 'a_dist') && sb) { const { data } = await sb.rpc('schools_in', { p_district: q('a_dist').value }); q('a_school').innerHTML = opt('', '— choose your school —') + (data || []).map(x => opt(x.id, x.name)).join(''); }
+});
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -615,7 +625,7 @@ const S = {
   ctx: Object.assign({ classId: null, term: 3, year: new Date().getFullYear() }, lsGet('lme_ctx', {}))
 };
 const role = () => S.profile && S.profile.role;
-const isDO = () => role() === 'district_admin', isMin = () => role() === 'ministry_admin', isOver = () => isDO() || isMin();
+const isDO = () => role() === 'district_admin', isMin = () => role() === 'ministry_admin', isPO = () => role() === 'province_admin', isOver = () => isDO() || isPO() || isMin();
 const pageOK = p => isOver() ? p.k === 'overview' : ((p.r.includes('*') || p.r.includes(role())) && !(role() === 'school_admin' && PAGE_PERM[p.k] && !can(PAGE_PERM[p.k])));
 const isSuper = () => role() === 'super_admin';
 const isAdmin = () => role() === 'super_admin' || role() === 'school_admin';
@@ -796,7 +806,7 @@ function authScreen(mode = 'login', msg = '') {
       <div class="field"><label>Password</label>${pwBox('autocomplete="current-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_login">Sign in</button>
       <p class="row" style="justify-content:space-between;margin-bottom:0"><a href="#" data-auth="signup">Create account</a><a href="#" data-auth="reset">Forgot password?</a></p>`,
-    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field"><label>Your school *</label><select id="a_school"><option value="">Loading…</option></select></div>
+    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field" id="a_typeW"><label>I am a</label><select id="a_type"><option value="school_admin">Head teacher</option><option value="teacher">Teacher</option><option value="district_admin">District education officer</option><option value="province_admin">Provincial education officer</option></select></div><div class="field" id="a_provW"><label>Province *</label><select id="a_prov">${opt('', '— choose province —')}${PROVINCES.map(p => opt(p, p)).join('')}</select></div><div class="field" id="a_distW"><label>District *</label><select id="a_dist">${distOpts()}</select></div><div class="field" id="a_schW" hidden><label>Your school *</label><select id="a_school"><option value="">Choose district first</option></select></div><div class="field" id="a_newW"><label>Your school’s name *</label><input id="a_new"></div>
       <div class="field"><label>Email</label><input id="a_email" type="email"></div><div class="field"><label>Password (8+ characters)</label>${pwBox('autocomplete="new-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_signup">Create account</button><p><a href="#" data-auth="login">&larr; Back to sign in</a></p>`,
     reset: `<div class="field"><label>Email</label><input id="a_email" type="email"></div><button class="btn gold" style="width:100%" id="a_reset">Send reset link</button><p><a href="#" data-auth="login">&larr; Back</a></p>`
@@ -804,7 +814,6 @@ function authScreen(mode = 'login', msg = '') {
   $('#root').innerHTML = `<div class="auth"><div class="box"><div class="logo"><small>REPUBLIC OF ZAMBIA &middot; MINISTRY OF EDUCATION</small><h1>Termly Report Form System</h1></div>
     ${msg ? `<div class="note">${esc(msg)}</div>` : ''}${demoBtns}${LIVE || mode !== 'login' ? f : ''}
     <hr style="margin:16px 0;border:0;border-top:1px solid var(--line)"><div class="center"><a href="#/menu" class="btn ghost" style="text-decoration:none;display:inline-block">&larr; Back to main menu</a></div></div></div>`; applyMedia();
-  if (mode === 'signup' && LIVE) sb.rpc('public_schools').then(({ data }) => { const el = $('#a_school'); if (el) el.innerHTML = '<option value="">— choose your school —</option>' + (data || []).map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join(''); });
 }
 async function enterApp(profile) {
   S.profile = profile; await loadSchools(); _media = null; PERMS = (await getMedia()).perms || {};
@@ -838,7 +847,7 @@ async function afterLogin(user) {
 }
 function pendingScreen(p) {
   $('#root').innerHTML = `<div class="auth"><div class="box center"><h1>Awaiting approval</h1><p>Hello <b>${esc(p.full_name)}</b>. Your account (${esc(p.email)}) has been created and is now waiting to be approved.</p>
-  <p class="muted">Your school administrator will approve you. If that does not happen, ask the Ministry administrator to help.</p><button class="btn" id="a_out">Sign out</button></div></div>`;
+  <p class="muted">Teachers are approved by the head teacher; head teachers and officers by the Ministry administrator. If that does not happen, ask the Ministry administrator to help.</p><button class="btn" id="a_out">Sign out</button></div></div>`;
 }
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-demo],[data-auth],#a_login,#a_signup,#a_reset,#a_out'); if (!t) return;
@@ -849,13 +858,14 @@ document.addEventListener('click', async e => {
     if (t.id === 'a_login') { const lk = secLocked(); if (lk) return authScreen('login', `Too many failed attempts. Try again in ${lk} minute(s).`); const { data, error } = await sb.auth.signInWithPassword({ email, password: pass }); if (error) { if (/not confirmed/i.test(error.message)) return authScreen('login', 'Please click the confirmation link we emailed you, then sign in again.'); secFail(email, 'sign-in'); return authScreen('login', error.message); } secOK(); afterLogin(data.user); }
     if (t.id === 'a_signup') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return authScreen('signup', 'Please enter a valid email address, e.g. name@gmail.com');
-if (!($('#a_school') || {}).value) return authScreen('signup', 'Please choose your school.');
+const val = id => $('#' + id).value.trim(), type = val('a_type'), province = val('a_prov'), district = type === 'province_admin' ? '' : val('a_dist');
+      if (!province || (type !== 'province_admin' && !district)) return toast('Choose your province and district', true);
+      if (type === 'teacher' && !val('a_school')) return toast('Choose your school', true);
+      if (type === 'school_admin' && !val('a_new')) return toast('Enter your school’s name', true);
       if ((pass || '').length < 8) return toast('Password must be 8+ characters', true);
-      const sch = ($('#a_school') || {}).value; if (!sch) return toast('Choose your school', true);
-      const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0], data: { full_name: $('#a_name').value, phone: $('#a_phone').value } } });
+      const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0], data: { full_name: val('a_name'), phone: val('a_phone'), account_type: type, province, district, school_id: type === 'teacher' ? val('a_school') : '', school_name: type === 'school_admin' ? val('a_new') : '' } } });
       if (error) return authScreen('signup', error.message);
-      if (data.user) { try { await sb.rpc('request_join', { p_user: data.user.id, p_school: sch }); } catch { } }
-      if (data.session) afterLogin(data.user); else authScreen('login', 'Account created. Your school administrator will approve you. Then sign in with your email and password.');
+      if (data.session) afterLogin(data.user); else authScreen('login', 'Account created. Your account must be approved first. Then sign in with your email and password.');
     }
     if (t.id === 'a_reset') { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }); authScreen('login', error ? error.message : 'Reset link sent. Check your email.'); }
     if (t.id === 'a_out') signOut();
@@ -1704,9 +1714,9 @@ PAGE_AFTER.transfers = el => {
 let DT = { year: 'ALL', term: 'ALL', form: 'ALL', district: null };
 PAGE_FN.overview = async () => {
   if (!LIVE) return pageHead('Schools Overview', '') + '<div class="card"><p>Totals appear once the system is connected to Supabase.</p></div>';
-  const { data, error } = await sb.rpc('school_totals'); if (error) throw new Error(error.message + ' (run supabase-roles-part5.sql once in Supabase)');
-  OV = data || []; const money = !isDO();
-  return pageHead('Schools Overview', isDO() ? 'Learners enrolled in each school of your district' : 'Consolidated enrolment totals per school, to guide grant allocation', '<button class="btn ghost" id="ovCsv">Download CSV</button>') + `<div class="card">${money ? '<div class="row" style="margin-bottom:8px"><label>Grant per learner (ZMW)</label><input id="ovRate" type="number" min="0" step="0.01" style="max-width:150px" value="' + esc(lsGet('lme_rate', '') || '') + '"></div>' : ''}<input id="ovQ" placeholder="Search school or district…" style="margin-bottom:8px"><div style="overflow-x:auto" id="ovTbl"></div></div>`;
+  const { data, error } = await sb.rpc('scoped_school_totals'); if (error) throw new Error(error.message + ' (run supabase-scope.sql once in Supabase)');
+  OV = data || []; const money = !(isDO() || isPO());
+  return pageHead('Schools Overview', isDO() ? 'Learners enrolled in each school of your district' : isPO() ? 'Learners enrolled in each school of your province' : 'Consolidated enrolment totals per school, to guide grant allocation', '<button class="btn ghost" id="ovCsv">Download CSV</button>') + `<div class="card">${money ? '<div class="row" style="margin-bottom:8px"><label>Grant per learner (ZMW)</label><input id="ovRate" type="number" min="0" step="0.01" style="max-width:150px" value="' + esc(lsGet('lme_rate', '') || '') + '"></div>' : ''}<input id="ovQ" placeholder="Search school or district…" style="margin-bottom:8px"><div style="overflow-x:auto" id="ovTbl"></div></div>`;
 };
 let OV = [];
 PAGE_AFTER.overview = () => {
@@ -2227,7 +2237,7 @@ async function createLiveUser(f) {
 }
 let adminTab = 'overview'; let adminUsers = [];
 const schoolForm = (s = {}) => `<div class="grid2"><div class="field"><label>School name *</label><input name="name" value="${esc(s.name)}"></div><div class="field"><label>EMIS school code</label><input name="code" value="${esc(s.code)}"></div>
- <div class="field"><label>Province</label><select name="province">${optList(PROVINCES.map(p => [p, p]), s.province, '— choose —')}</select></div><div class="field"><label>District</label><input name="district" value="${esc(s.district)}"></div>
+ <div class="field"><label>Province</label><select name="province">${optList(PROVINCES.map(p => [p, p]), s.province, '— choose —')}</select></div><div class="field"><label>District</label><select name="district">${distOpts(s.province, s.district)}</select></div>
  <div class="field"><label>Head teacher</label><input name="head_teacher" value="${esc(s.head_teacher)}"></div><div class="field"><label>Phone</label><input name="phone" value="${esc(s.phone)}"></div>
  <div class="field"><label>Email</label><input name="email" value="${esc(s.email)}"></div><div class="field"><label>Address</label><input name="address" value="${esc(s.address)}"></div>
  <div class="field"><label>Pass mark (%)</label><input name="pass_mark" type="number" value="${s.pass_mark ?? 40}"></div><div class="field"><label>Minimum pass rate (%)</label><input name="min_pass_rate" type="number" value="${Math.round((s.min_pass_rate ?? .5) * 100)}"></div>
