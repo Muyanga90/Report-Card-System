@@ -446,7 +446,7 @@ const DEFAULT_SCALE = [
   { grade: 2, min_mark: 60, level: 'Advanced',             comment: 'Advanced competence. Well done.' },
   { grade: 3, min_mark: 50, level: 'Basic',                comment: 'Basic competence. Aim higher.' },
   { grade: 4, min_mark: 40, level: 'Satisfactory',         comment: 'Satisfactory competence. More effort needed.' },
-  { grade: 5, min_mark: 0,  level: 'Unsatisfactory (Fail)',comment: 'Unsatisfactory competence. Needs remedial support.' }
+  { grade: 5, min_mark: 0,  level: 'Unsatisfactory',comment: 'Unsatisfactory competence. Needs remedial support.' }
 ];
 const isNum = v => typeof v === 'number' && isFinite(v);
 /* Workbook: Grade = 1 + COUNTIF(minimums > mark). 'AB' => absent (null grade). */
@@ -455,7 +455,7 @@ function gradeOf(mark, scale = DEFAULT_SCALE) {
   return 1 + scale.filter(s => s.min_mark > mark).length;
 }
 function levelOf(grade, scale = DEFAULT_SCALE) {
-  const s = scale.find(x => x.grade === grade); return s ? s.level : '';
+  const s = scale.find(x => x.grade === grade); return s ? String(s.level).replace(/\s*\(Fail\)/i, '') : '';
 }
 function commentOf(grade, scale = DEFAULT_SCALE) {
   const s = scale.find(x => x.grade === grade); return s ? s.comment : '';
@@ -470,6 +470,9 @@ function parseMark(v) {
   return isFinite(n) && n >= 0 && n <= 100 ? n : null;
 }
 /* One learner. marks = array (subject 1..n) of number|'AB'|null. form = 1..5 */
+const RES_OK = 'Competences Achieved', RES_NO = 'Competences Not Achieved';
+const ptsShow = p => p === 'FAILED' ? RES_NO : p;
+const CH_PAL = ['#1F3A5F', '#E0A043', '#2E7D32', '#5B8DB8', '#8E6BBF', '#B8692B', '#4DB6AC'];
 function computeLearner(marks, form, scale = DEFAULT_SCALE) {
   const failGrade = scale.length;                       // 5
   const nums = marks.map(m => isNum(m) ? m : null);
@@ -494,7 +497,7 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE) {
     key = passed < 6 ? Math.sqrt(eo) : eo;             // EP in the workbook
   } else key = total;                                    // Forms 1-2: total marks
   return { grades, sat, passed, failed: sat - passed, total: round1(total), points, achieved, key,
-           result: achieved ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED' };
+           result: achieved ? RES_OK : RES_NO };
 }
 const round1 = n => Math.round(n * 10) / 10;
 /* Class: rows = [{id,name,sex,marks:[...]}] -> computed rows with unique positions
@@ -961,11 +964,246 @@ const teacherOpts = sel => optList(S.staff.filter(p => p.active).map(p => [p.id,
 const pageHead = (t, sub, extra = '') => `<div class="page-h noprint"><div><h1>${t}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}</div>`;
 const needClass = () => `<div class="card"><h2>No class yet</h2><p>Create a class first in <a href="#/classes">Classes</a>, then add its subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
 const schoolHeader = () => `<div class="center" style="color:var(--navy);margin-bottom:8px"><b>REPUBLIC OF ZAMBIA</b><br>MINISTRY OF EDUCATION${S.school.district ? '<br>' + esc(S.school.district.toUpperCase()) + ' DISTRICT' : ''}<br><b style="font-size:1.15rem">${esc((S.school.name || '').toUpperCase())}</b></div>`;
-const resCell = r => `<span class="${r.achieved ? 'res-ok' : 'res-bad'}">${r.achieved ? 'ACHIEVED' : 'NOT ACHIEVED'}</span>`;
+const resCell = r => `<span class="${r.achieved ? 'res-ok' : 'res-bad'}">${r.achieved ? RES_OK : RES_NO}</span>`;
 const bar = (label, v, cls = '') => `<div class="bar"><div class="lb" title="${esc(label)}">${esc(label)}</div><div class="tr"><div class="fl ${cls}" style="width:${Math.max(0, Math.min(100, v || 0))}%"></div></div><div class="v">${v == null ? '–' : v.toFixed(1) + '%'}</div></div>`;
 const gradeCls = m => { if (m === 'AB') return 'ab'; const g = gradeOf(m, scaleArr()); return g ? 'g' + Math.min(g, 5) : ''; };
 const printBtn = (label = 'Print') => `<button class="btn gold noprint" data-print="1">${label}</button>`;
 document.addEventListener('click', e => { const b = e.target.closest('[data-print]'); if (!b) return; const src = $('.printable'); if (src) printHTML(`<div style="padding:4px">${src.innerHTML}</div>`); });
+
+/* ============ CONTROL PANEL EXTRAS: flag, statistics, class comparison, rankings ============ */
+const ZM_FLAG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid meet">
+<defs>
+<clipPath id="fc"><rect width="600" height="400" rx="18"/></clipPath>
+<linearGradient id="fold" x1="0" x2="1" y1="0" y2="0">
+<stop offset="0" stop-color="#000" stop-opacity=".10"/><stop offset=".12" stop-color="#fff" stop-opacity=".10"/>
+<stop offset=".27" stop-color="#000" stop-opacity=".08"/><stop offset=".42" stop-color="#fff" stop-opacity=".12"/>
+<stop offset=".58" stop-color="#000" stop-opacity=".08"/><stop offset=".74" stop-color="#fff" stop-opacity=".10"/>
+<stop offset=".88" stop-color="#000" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+<linearGradient id="gloss" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+<path id="wing" d="M0-20C-8-30-24-44-46-47C-66-49-82-43-94-32Q-95-24-87-20Q-92-14-82-10Q-86-4-75-2Q-78 4-66 5Q-67 11-55 11Q-54 17-42 17Q-38 23-27 21L-16 26L-22 46Q-10 58 0 56Z"/>
+</defs>
+<g clip-path="url(#fc)">
+<rect width="600" height="400" fill="#198A00"/>
+<rect x="450" y="190" width="50" height="210" fill="#DE2010"/>
+<rect x="500" y="190" width="50" height="210" fill="#000"/>
+<rect x="550" y="190" width="50" height="210" fill="#EF7D00"/>
+<g transform="translate(525 108) scale(.72)" fill="#EF7D00">
+<use href="#wing"/><use href="#wing" transform="scale(-1 1)"/>
+<ellipse cx="-4" cy="-33" rx="10" ry="9"/><path d="M-11-38Q-26-35-25-24Q-20-30-12-29Z"/>
+<circle cx="-8" cy="-35" r="2.2" fill="#198A00"/>
+</g>
+<rect width="600" height="400" fill="url(#fold)"/><rect width="600" height="400" fill="url(#gloss)"/>
+</g>
+<rect x="2.5" y="2.5" width="595" height="395" rx="16" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="5"/>
+</svg>`;
+const CP = { form: null, a: null, b: null, lrForm: 'all', D: null };
+const f1 = v => v == null || isNaN(v) ? '–' : v.toFixed(1) + '%';
+const f0 = v => v == null || isNaN(v) ? '–' : v.toFixed(1);
+const GRADE_COL = ['#1b5e20', '#43a047', '#9ccc65', '#E0A043', '#C62828'];
+const natSort = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+
+function pieSVG(items) {
+  const act = items.filter(x => x.value > 0), tot = items.reduce((a, x) => a + x.value, 0);
+  if (!tot) return '<p class="muted cp-empty">No results entered yet.</p>';
+  const R = 82, C = 100; let ang = -Math.PI / 2, parts = '', labels = '';
+  const P = (a) => [C + R * Math.cos(a), C + R * Math.sin(a)];
+  if (act.length === 1) { parts = `<circle cx="${C}" cy="${C}" r="${R}" fill="${act[0].color}" stroke="#fff" stroke-width="2"><title>${esc(act[0].label)}: ${act[0].value} (100%)</title></circle>`; labels = `<text x="${C}" y="${C + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">100%</text>`; }
+  else act.forEach(x => {
+    const a = x.value / tot * 2 * Math.PI, a2 = ang + a, [x1, y1] = P(ang), [x2, y2] = P(a2), mid = ang + a / 2;
+    parts += `<path d="M${C} ${C}L${x1.toFixed(2)} ${y1.toFixed(2)}A${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}Z" fill="${x.color}" stroke="#fff" stroke-width="2"><title>${esc(x.label)}: ${x.value} (${(x.value / tot * 100).toFixed(1)}%)</title></path>`;
+    if (x.value / tot >= .06) labels += `<text x="${(C + R * .62 * Math.cos(mid)).toFixed(1)}" y="${(C + R * .62 * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" style="paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:2px">${(x.value / tot * 100).toFixed(0)}%</text>`;
+    ang = a2;
+  });
+  const legend = items.map(x => `<li><i style="background:${x.color}"></i><span>${esc(x.label)}</span><b>${x.value}</b></li>`).join('');
+  return `<div class="cp-pie"><svg viewBox="0 0 200 200" role="img">${parts}${labels}</svg><ul class="cp-leg">${legend}</ul></div>`;
+}
+function barSVG(groups, series, o = {}) {
+  /* groups: [{label, vals:[...]}], series: [{name,color}] ; values are 0..max */
+  if (!groups.length || groups.every(g => g.vals.every(v => v == null))) return '<p class="muted cp-empty">No results entered yet.</p>';
+  const max = o.max || 100, n = groups.length, k = series.length, gw = Math.max(Math.max(56, 22 * k + 22), Math.min(120, 400 / groups.length)), W = 46 + n * gw + 10, H = 250, top = 22, bot = 62, ph = H - top - bot;
+  let s = '';
+  [0, 25, 50, 75, 100].forEach(t => { const y = top + ph - ph * t / 100; s += `<line x1="40" x2="${W - 6}" y1="${y}" y2="${y}" stroke="#e1e7f0"/><text x="34" y="${y + 4}" text-anchor="end" font-size="10" fill="#5f6b7a">${t * max / 100}${o.unit || ''}</text>`; });
+  groups.forEach((g, gi) => {
+    const x0 = 46 + gi * gw, bw = k === 1 ? Math.min(34, gw - 18) : 20, start = x0 + (gw - bw * k - (k - 1) * 3) / 2;
+    g.vals.forEach((v, vi) => {
+      if (v == null) return; const h = Math.max(0, Math.min(1, v / max)) * ph, x = start + vi * (bw + 3), col = g.colors ? g.colors[vi] : series[vi].color;
+      s += `<rect x="${x.toFixed(1)}" y="${(top + ph - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="3" fill="${col}"><title>${esc(g.label)}${k > 1 ? ' – ' + esc(series[vi].name) : ''}: ${v.toFixed(1)}${o.unit || ''}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${(top + ph - h - 4).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1F3A5F">${v.toFixed(0)}</text>`;
+    });
+    const lab = String(g.label), short = lab.length > 14 ? lab.slice(0, 13) + '…' : lab;
+    s += `<text transform="translate(${(x0 + gw / 2).toFixed(1)} ${top + ph + 14}) rotate(-28)" text-anchor="end" font-size="10.5" fill="#1b2430"><title>${esc(lab)}</title>${esc(short)}</text>`;
+  });
+  s += `<line x1="40" x2="${W - 6}" y1="${top + ph}" y2="${top + ph}" stroke="#9fb0c6"/>`;
+  const legend = k > 1 ? `<ul class="cp-leg row-leg">${series.map(x => `<li><i style="background:${x.color}"></i><span>${esc(x.name)}</span></li>`).join('')}</ul>` : '';
+  return `<div class="cp-bars"><svg viewBox="0 0 ${W} ${H}" style="min-width:${W}px;width:100%;max-width:${Math.round(W * 1.7)}px;height:auto;display:block;margin:0 auto" role="img">${s}</svg></div>${legend}`;
+}
+
+/* ---- gather everything the new sections need, once per visit ---- */
+function cpCollect() {
+  const scl = scaleArr(), D = { classes: [], grades: [0, 0, 0, 0, 0], subjects: new Map(), teachers: new Map(), learners: [] };
+  const cls = S.classes.slice().sort((a, b) => (+a.form - +b.form) || natSort(a.name, b.name));
+  cls.forEach(c => {
+    const rows = computedClass(c.id, S.allResults), cr = classRows(c.id, S.allResults), subs = subjectsOf(c.id);
+    const ass = rows.filter(r => r.sat > 0), ach = ass.filter(r => r.achieved), rate = g => g.length ? g.filter(r => r.achieved).length / g.length * 100 : null;
+    const boys = ass.filter(r => r.sex === 'M'), girls = ass.filter(r => r.sex === 'F');
+    const sa = subs.map((s, i) => ({ s, a: subjectAnalysis(cr, i, scl) }));
+    const info = { c, form: +c.form, label: classLabel(c), teacher: staffName(c.class_teacher_id), size: rows.length, ass: ass.length, ach: ach.length, not: ass.length - ach.length,
+      rate: ass.length ? ach.length / ass.length * 100 : null, avg: ass.length ? ass.reduce((a, r) => a + r.total, 0) / ass.length / 6 : null,
+      boysRate: rate(boys), girlsRate: rate(girls), boysN: boys.length, girlsN: girls.length, subs: sa, top: null };
+    const best = [...ass].sort((a, b) => (b.key - a.key) || (b.total - a.total))[0]; if (best) info.top = best;
+    D.classes.push(info);
+    rows.forEach((r, i) => { (r.grades || []).forEach(g => { if (g) D.grades[g - 1]++; });
+      if (r.sat > 0) { const nums = cr[i].marks.filter(m => typeof m === 'number'); D.learners.push({ name: r.name, cls: info.label, form: info.form, sex: r.sex, sat: r.sat, total: r.total, points: r.points, achieved: r.achieved, key: r.key, avg: nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0 }); } });
+    sa.forEach(({ s, a }) => {
+      const key = String(s.name).trim().toUpperCase(), g = a.all.g, o = D.subjects.get(key) || { name: s.name, sat: 0, pass: 0, sum: 0 };
+      o.sat += a.all.sat; o.pass += g[0] + g[1] + g[2] + g[3]; o.sum += (a.all.mean || 0) * a.all.sat; D.subjects.set(key, o);
+      if (s.teacher_id) { const t = D.teachers.get(s.teacher_id) || { id: s.teacher_id, name: staffName(s.teacher_id) || '(unnamed)', subj: new Set(), cls: new Set(), sat: 0, pass: 0, qual: 0, sum: 0 };
+        t.subj.add(s.name); t.cls.add(info.label); t.sat += a.all.sat; t.pass += g[0] + g[1] + g[2] + g[3]; t.qual += g[0] + g[1] + g[2]; t.sum += (a.all.mean || 0) * a.all.sat; D.teachers.set(s.teacher_id, t); }
+    });
+  });
+  D.byForm = new Map(); D.classes.forEach(x => { if (!D.byForm.has(x.form)) D.byForm.set(x.form, []); D.byForm.get(x.form).push(x); });
+  return D;
+}
+
+/* ---- 4. STATISTICS: pie charts + bar graphs ---- */
+function cpStatsHTML(D) {
+  const T = D.classes.reduce((a, x) => ({ n: a.n + x.ass, p: a.p + x.ach }), { n: 0, p: 0 });
+  const forms = [...D.byForm.keys()].sort((a, b) => a - b);
+  const pie1 = pieSVG([{ label: RES_OK, value: T.p, color: '#2E7D32' }, { label: RES_NO, value: T.n - T.p, color: '#C62828' }]);
+  const pie2 = pieSVG(D.grades.map((v, i) => ({ label: 'Grade ' + (i + 1), value: v, color: GRADE_COL[i] })));
+  const pie3 = pieSVG(forms.map((f, i) => ({ label: 'Form ' + f, value: D.byForm.get(f).reduce((a, x) => a + x.ach, 0), color: CH_PAL[i % CH_PAL.length] })));
+  const bar1 = barSVG(D.classes.map(x => ({ label: x.label, vals: [x.rate], colors: [x.rate == null ? '#9fb0c6' : x.rate >= 60 ? '#2E7D32' : x.rate >= 40 ? '#E0A043' : '#C62828'] })), [{ name: 'Pass rate', color: '#2E7D32' }], { unit: '%' });
+  const sj = [...D.subjects.values()].filter(x => x.sat).map(x => ({ label: x.name, vals: [x.sum / x.sat], colors: ['#1F3A5F'] }));
+  const bar2 = barSVG(sj, [{ name: 'Average mark', color: '#1F3A5F' }], { unit: '' });
+  const bar3 = barSVG(forms.map(f => { const L = D.byForm.get(f); const w = k => { const n = L.reduce((a, x) => a + x[k + 'N'], 0); return n ? L.reduce((a, x) => a + (x[k + 'Rate'] || 0) * x[k + 'N'], 0) / n : null; }; return { label: 'Form ' + f, vals: [w('boys'), w('girls')] }; }),
+    [{ name: 'Boys', color: '#1F3A5F' }, { name: 'Girls', color: '#E0A043' }], { unit: '%' });
+  return `<div class="card cp-sec" id="cpStats"><h2>School performance statistics</h2><p class="muted">Term ${S.ctx.term}, ${S.ctx.year} · ${T.n} learners assessed · school pass rate ${f1(T.n ? T.p / T.n * 100 : null)}.</p>
+  <div class="cp-grid3"><div class="cp-ch"><h3>Competences achieved vs not achieved</h3>${pie1}</div><div class="cp-ch"><h3>Grades awarded (all subjects)</h3>${pie2}</div><div class="cp-ch"><h3>Share of achievers by form</h3>${pie3}</div></div>
+  <div class="cp-grid2"><div class="cp-ch"><h3>Pass rate by class</h3>${bar1}</div><div class="cp-ch"><h3>Boys and girls: pass rate by form</h3>${bar3}</div></div>
+  <div class="cp-ch"><h3>Average mark by subject (whole school)</h3>${bar2}</div></div>`;
+}
+
+/* ---- 5. CLASS COMPARISON (same form only) ---- */
+function cpCompareHTML(D) {
+  const forms = [...D.byForm.entries()].filter(([, l]) => l.length >= 2).map(([f]) => f).sort((a, b) => a - b);
+  const head = '<div class="card cp-sec" id="cpCompare"><h2>Class comparison</h2>';
+  if (!forms.length) return head + '<p class="muted">Comparison needs at least two classes in the same form (for example Form 2A and Form 2B). Classes are only ever compared with other classes of the same form.</p></div>';
+  if (!forms.includes(CP.form)) { CP.form = forms[0]; CP.a = CP.b = null; }
+  const L = D.byForm.get(CP.form); if (!L.some(x => x.c.id === CP.a)) CP.a = L[0].c.id; if (!L.some(x => x.c.id === CP.b) || CP.b === CP.a) CP.b = (L.find(x => x.c.id !== CP.a) || L[1]).c.id;
+  const opt = (arr, sel) => arr.map(x => `<option value="${x.c.id}" ${x.c.id === sel ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
+  return head + `<p class="muted">Pick a form, then two classes from that form. Classes of different forms are never compared.</p>
+  <div class="cp-ctl"><label>Form<select id="cmpForm">${forms.map(f => `<option value="${f}" ${f === CP.form ? 'selected' : ''}>Form ${f}</option>`).join('')}</select></label>
+  <label>Class A<select id="cmpA">${opt(L, CP.a)}</select></label><span class="cp-vs">vs</span><label>Class B<select id="cmpB">${opt(L, CP.b)}</select></label></div><div id="cmpOut">${cpCompareOut(D)}</div></div>`;
+}
+function cpCompareOut(D) {
+  const L = D.byForm.get(CP.form) || [], A = L.find(x => x.c.id === CP.a), B = L.find(x => x.c.id === CP.b); if (!A || !B) return '';
+  const lead = (x, y, hi = true) => x == null || y == null || x === y ? '<span class="pill mute">Level</span>' : (hi ? x > y : x < y) ? `<span class="pill ok">${esc(A.label)} leads</span>` : `<span class="pill ok">${esc(B.label)} leads</span>`;
+  const ex = (x) => { const v = x.subs.filter(s => s.a.all.mean != null).sort((p, q) => q.a.all.mean - p.a.all.mean); return v.length ? [v[0].s.name, v[v.length - 1].s.name] : ['–', '–']; };
+  const eA = ex(A), eB = ex(B), row = (m, a, b, l = '') => `<tr><td><b>${m}</b></td><td class="n">${a}</td><td class="n">${b}</td><td>${l}</td></tr>`;
+  let verdict = 'No results have been entered for one of these classes yet.';
+  if (A.rate != null && B.rate != null) { const d = A.rate - B.rate; verdict = Math.abs(d) < .05 ? `${esc(A.label)} and ${esc(B.label)} have the same pass rate (${f1(A.rate)}).` : `${esc(d > 0 ? A.label : B.label)} leads ${esc(d > 0 ? B.label : A.label)} by ${Math.abs(d).toFixed(1)} percentage points in pass rate.`; }
+  const league = [...L].sort((p, q) => ((q.rate ?? -1) - (p.rate ?? -1)) || ((q.avg ?? -1) - (p.avg ?? -1)));
+  return `<div class="cp-verdict">${verdict}</div>
+  <div class="tw"><table class="zebra"><thead><tr><th>MEASURE</th><th class="n">${esc(A.label)}</th><th class="n">${esc(B.label)}</th><th>RESULT</th></tr></thead><tbody>
+  ${row('Class teacher', esc(A.teacher || '–'), esc(B.teacher || '–'))}${row('Learners in class', A.size, B.size)}${row('Learners assessed', A.ass, B.ass)}
+  ${row(RES_OK, A.ach, B.ach, lead(A.ach, B.ach))}${row(RES_NO, A.not, B.not, lead(A.not, B.not, false))}${row('Pass rate', f1(A.rate), f1(B.rate), lead(A.rate, B.rate))}
+  ${row('Average mark (best 6 subjects)', f1(A.avg), f1(B.avg), lead(A.avg, B.avg))}${row('Boys pass rate', f1(A.boysRate), f1(B.boysRate), lead(A.boysRate, B.boysRate))}${row('Girls pass rate', f1(A.girlsRate), f1(B.girlsRate), lead(A.girlsRate, B.girlsRate))}
+  ${row('Top learner', A.top ? esc(A.top.name) : '–', B.top ? esc(B.top.name) : '–')}${row('Strongest subject', esc(eA[0]), esc(eB[0]))}${row('Weakest subject', esc(eA[1]), esc(eB[1]))}</tbody></table></div>
+  <div class="cp-grid2" style="margin-top:12px"><div>${bar(A.label + ' pass rate', A.rate, 'g')}${bar(B.label + ' pass rate', B.rate, 'g')}</div><div>${bar(A.label + ' avg mark', A.avg)}${bar(B.label + ' avg mark', B.avg)}</div></div>
+  <h3 style="margin-top:14px">Form ${CP.form} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">AVG MARK</th></tr></thead><tbody>
+  ${league.map((x, i) => `<tr class="${x.c.id === CP.a || x.c.id === CP.b ? 'on-class' : ''}"><td class="n"><b>${x.rate == null ? '–' : i + 1}</b></td><td><b>${esc(x.label)}</b></td><td>${esc(x.teacher || '–')}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td class="n">${f1(x.avg)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+/* ---- 6. TEACHER RANKING ---- */
+function cpTeachersHTML(D) {
+  const T = [...D.teachers.values()].map(t => ({ ...t, rate: t.sat ? t.pass / t.sat * 100 : null, quality: t.sat ? t.qual / t.sat * 100 : null, mean: t.sat ? t.sum / t.sat : null }));
+  const ranked = T.filter(t => t.rate != null).sort((a, b) => (b.rate - a.rate) || (b.mean - a.mean)), unr = T.filter(t => t.rate == null);
+  const rank = (arr, key) => { let r = 0, prev = null; return arr.map((x, i) => { if (x[key] !== prev) { r = i + 1; prev = x[key]; } return r; }); };
+  const rk = rank(ranked, 'rate');
+  const sub = ranked.length || unr.length ? `<div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>TEACHER</th><th>SUBJECTS</th><th>CLASSES</th><th class="n">LEARNERS SAT</th><th class="n">PASS %</th><th class="n">QUALITY %</th><th class="n">MEAN MARK</th><th>PERFORMANCE</th></tr></thead><tbody>
+  ${ranked.map((t, i) => { const b = band(t.rate); return `<tr><td class="n"><b>${rk[i]}</b></td><td><b>${esc(t.name)}</b></td><td style="white-space:normal;min-width:140px">${esc([...t.subj].join(', '))}</td><td style="white-space:normal;min-width:120px">${esc([...t.cls].join(', '))}</td><td class="n">${t.sat}</td><td class="n">${f1(t.rate)}</td><td class="n">${f1(t.quality)}</td><td class="n">${f0(t.mean)}</td><td><span class="pill ${b[1]}">${b[0]}</span></td></tr>`; }).join('')}
+  ${unr.map(t => `<tr><td class="n">–</td><td><b>${esc(t.name)}</b></td><td>${esc([...t.subj].join(', '))}</td><td>${esc([...t.cls].join(', '))}</td><td class="n">0</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td><span class="pill mute">NO RESULTS</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No teachers have been assigned to subjects yet.</p>';
+  const CT = D.classes.filter(x => x.c.class_teacher_id && x.rate != null).sort((a, b) => (b.rate - a.rate) || (b.avg - a.avg)), ck = rank(CT, 'rate');
+  const ctab = CT.length ? `<h3 style="margin-top:14px">Class teachers: ranked by their own class</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS TEACHER</th><th>CLASS</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th>PERFORMANCE</th></tr></thead><tbody>
+  ${CT.map((x, i) => { const b = band(x.rate); return `<tr><td class="n"><b>${ck[i]}</b></td><td><b>${esc(x.teacher)}</b></td><td>${esc(x.label)}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td><span class="pill ${b[1]}">${b[0]}</span></td></tr>`; }).join('')}</tbody></table></div>` : '';
+  return `<div class="card cp-sec" id="cpTeachers"><h2>Teacher ranking</h2><p class="muted">Subject teachers are ranked by how their learners perform in the subjects they teach: Pass % = learners at grade 1-4, Quality % = grade 1-3. Ties share a rank.</p>${sub}${ctab}</div>`;
+}
+
+/* ---- 7. LEARNER RANKING ---- */
+function cpLearnersHTML(D) {
+  const forms = [...D.byForm.keys()].sort((a, b) => a - b);
+  return `<div class="card cp-sec" id="cpLearners"><h2>Learner ranking</h2><p class="muted">Learners from the highest to the lowest. Within a form, ranking follows the school's own method (marks for Forms 1-2, points and marks for Forms 3-5). "All forms" ranks by average mark.</p>
+  <div class="cp-ctl"><label>Show<select id="lrForm"><option value="all">All forms (by average mark)</option>${forms.map(f => `<option value="${f}" ${String(f) === String(CP.lrForm) ? 'selected' : ''}>Form ${f} (all classes)</option>`).join('')}</select></label></div><div id="lrOut">${cpLearnersOut(D)}</div></div>`;
+}
+function cpLearnersOut(D) {
+  const all = CP.lrForm === 'all'; let L = D.learners.filter(x => all || String(x.form) === String(CP.lrForm));
+  if (!L.length) return '<p class="muted">No results entered yet.</p>';
+  const sv = x => all ? x.avg : x.key; L = [...L].sort((a, b) => (sv(b) - sv(a)) || (b.total - a.total) || natSort(a.name, b.name));
+  let r = 0, pk = null, pt = null; L.forEach((x, i) => { const k = sv(x); if (k !== pk || x.total !== pt) { r = i + 1; pk = k; pt = x.total; } x.rank = r; });
+  const f3 = !all && +CP.lrForm >= 3;
+  return `<div class="tw" style="max-height:540px"><table class="zebra"><thead><tr><th class="n">RANK</th><th>LEARNER</th><th>CLASS</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">AVERAGE %</th><th class="n">TOTAL (BEST 6)</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th>RESULT</th></tr></thead><tbody>
+  ${L.map(x => `<tr><td class="n"><b>${x.rank}</b></td><td><b>${esc(x.name)}</b></td><td>${esc(x.cls)}</td><td class="n">${x.sex || ''}</td><td class="n">${x.sat}</td><td class="n">${f0(x.avg)}</td><td class="n">${x.total}</td>${f3 ? `<td class="n">${esc(String(ptsShow(x.points)))}</td>` : ''}<td><span class="${x.achieved ? 'res-ok' : 'res-bad'}">${x.achieved ? RES_OK : RES_NO}</span></td></tr>`).join('')}</tbody></table></div><p class="muted" style="margin:6px 0 0">${L.length} learner(s) ranked.</p>`;
+}
+
+const cpFlagToolbar = on => `<div class="flagbar noprint"><span class="flagbar-t"><svg viewBox="0 0 30 20" width="22" height="15" style="vertical-align:-2px;margin-right:6px;border-radius:2px"><rect width="30" height="20" fill="#198A00"/><rect x="22" y="9" width="2.7" height="11" fill="#DE2010"/><rect x="24.7" y="9" width="2.7" height="11" fill="#000"/><rect x="27.3" y="9" width="2.7" height="11" fill="#EF7D00"/><circle cx="26" cy="5" r="2.6" fill="#EF7D00"/></svg>Zambian flag</span><button type="button" class="fbtn" data-fl="toggle">${on ? 'Remove flag' : 'Add flag'}</button>
+  <span class="flagbar-m" ${on ? '' : 'hidden'}><button type="button" class="fbtn" data-fl="left" aria-label="Move left">&larr;</button><button type="button" class="fbtn" data-fl="up" aria-label="Move up">&uarr;</button><button type="button" class="fbtn" data-fl="down" aria-label="Move down">&darr;</button><button type="button" class="fbtn" data-fl="right" aria-label="Move right">&rarr;</button>
+  <button type="button" class="fbtn" data-fl="smaller" aria-label="Smaller">&minus;</button><button type="button" class="fbtn" data-fl="bigger" aria-label="Larger">+</button><button type="button" class="fbtn" data-fl="reset">Reset</button></span><span class="flagbar-h" ${on ? '' : 'hidden'}>Drag the flag anywhere, or use the arrows.</span></div>`;
+
+function cpFlagInit(el) {
+  const area = el.querySelector('#cpArea'), flag = el.querySelector('#zmFlag'); if (!area || !flag) return;
+  const st = Object.assign({ on: true, x: null, y: null, w: 0 }, lsGet('lme_flag', {}));
+  const zoom = () => +document.getElementById('root').style.zoom || 1;
+  const save = () => lsSet('lme_flag', st);
+  const apply = () => {
+    flag.hidden = !st.on; const bar = area.querySelector('.flagbar'); bar.querySelector('[data-fl=toggle]').textContent = st.on ? 'Remove flag' : 'Add flag';
+    bar.querySelectorAll('.flagbar-m,.flagbar-h').forEach(n => n.hidden = !st.on); if (!st.on) return;
+    const aw = area.clientWidth, w = Math.max(90, Math.min(st.w || (aw < 520 ? 150 : 230), aw - 8)); flag.style.width = w + 'px';
+    const fw = flag.offsetWidth, fh = flag.offsetHeight, hero = area.querySelector('.cp-hero'), slot = area.querySelector('.flag-slot');
+    let x = st.x, y = st.y; if (x == null || y == null) { x = (aw - fw) / 2; y = hero.offsetTop + slot.offsetTop + Math.max(0, (slot.offsetHeight - fh) / 2); }
+    x = Math.max(0, Math.min(x, aw - fw)); y = Math.max(0, Math.min(y, area.offsetHeight - fh)); flag.style.left = x + 'px'; flag.style.top = y + 'px'; flag._p = { x, y };
+  };
+  const move = (dx, dy) => { const p = flag._p || { x: 0, y: 0 }; st.x = p.x + dx; st.y = p.y + dy; apply(); const q = flag._p; st.x = q.x; st.y = q.y; save(); };
+  area._flagApply = apply;
+  area.querySelector('.flagbar').addEventListener('click', e => { const b = e.target.closest('[data-fl]'); if (!b) return; const k = b.dataset.fl, S2 = 24;
+    if (k === 'toggle') { st.on = !st.on; save(); apply(); } else if (k === 'reset') { st.x = st.y = null; st.w = 0; save(); apply(); }
+    else if (k === 'left') move(-S2, 0); else if (k === 'right') move(S2, 0); else if (k === 'up') move(0, -S2); else if (k === 'down') move(0, S2);
+    else if (k === 'bigger' || k === 'smaller') { st.w = Math.max(90, Math.min(420, (flag.offsetWidth || 230) + (k === 'bigger' ? 30 : -30))); save(); apply(); } });
+  let drag = null;
+  flag.addEventListener('pointerdown', e => { drag = { sx: e.clientX, sy: e.clientY, p: { ...flag._p } }; flag.setPointerCapture(e.pointerId); flag.classList.add('drag'); e.preventDefault(); });
+  flag.addEventListener('pointermove', e => { if (!drag) return; const z = zoom(); st.x = drag.p.x + (e.clientX - drag.sx) / z; st.y = drag.p.y + (e.clientY - drag.sy) / z; apply(); });
+  const end = () => { if (!drag) return; drag = null; flag.classList.remove('drag'); if (flag._p) { st.x = flag._p.x; st.y = flag._p.y; save(); } };
+  flag.addEventListener('pointerup', end); flag.addEventListener('pointercancel', end);
+  flag.addEventListener('keydown', e => { const m = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[e.key]; if (m) { e.preventDefault(); move(...m); } });
+  if (!window._cpFlagResize) { window._cpFlagResize = 1; addEventListener('resize', () => { const a = document.getElementById('cpArea'); a && a._flagApply && a._flagApply(); }); }
+  apply(); setTimeout(apply, 60); setTimeout(apply, 400);
+}
+PAGE_AFTER.panel = el => {
+  cpFlagInit(el); const D = CP.D;
+  el.addEventListener('click', e => { const j = e.target.closest('[data-jump]'); if (j) { const t = el.querySelector('#' + j.dataset.jump); t && t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+  const cmp = el.querySelector('#cmpForm'); if (cmp) {
+    const redo = () => { const c = el.querySelector('#cmpOut'); c.innerHTML = cpCompareOut(D); };
+    const fill = () => { const L = D.byForm.get(CP.form), o = sel => L.map(x => `<option value="${x.c.id}" ${x.c.id === sel ? 'selected' : ''}>${esc(x.label)}</option>`).join(''); el.querySelector('#cmpA').innerHTML = o(CP.a); el.querySelector('#cmpB').innerHTML = o(CP.b); };
+    cmp.onchange = () => { CP.form = +cmp.value; const L = D.byForm.get(CP.form); CP.a = L[0].c.id; CP.b = L[1].c.id; fill(); redo(); };
+    el.querySelector('#cmpA').onchange = e => { CP.a = e.target.value; if (CP.b === CP.a) { const L = D.byForm.get(CP.form); CP.b = L.find(x => x.c.id !== CP.a).c.id; } fill(); redo(); };
+    el.querySelector('#cmpB').onchange = e => { CP.b = e.target.value; if (CP.a === CP.b) { const L = D.byForm.get(CP.form); CP.a = L.find(x => x.c.id !== CP.b).c.id; } fill(); redo(); };
+  }
+  const lr = el.querySelector('#lrForm'); if (lr) lr.onchange = () => { CP.lrForm = lr.value; el.querySelector('#lrOut').innerHTML = cpLearnersOut(D); };
+};
+
+function cpFoundHTML(D) {
+  const forms = [...D.byForm.keys()].sort((a, b) => a - b).map(f => 'Form ' + f).join(', ');
+  const names = D.classes.map(x => x.label.replace(/^Form \d+\s*/, '')).filter(Boolean).join(', ');
+  const it = (t, d, a) => `<${a.startsWith('#/') ? 'a href="' + a + '"' : 'button type="button" data-jump="' + a + '"'} class="cp-found-i"><b>${t}</b><span>${d}</span></${a.startsWith('#/') ? 'a' : 'button'}>`;
+  return `<div class="card cp-found"><h2>Found on Like Minds Control Panel</h2><div class="cp-found-g">
+  ${it('Classes', esc(forms || 'No classes yet') + (names ? ' and ' + esc(names) : ''), '#/classes')}
+  ${it('Learners', 'With Learner Ranking from highest to lowest', 'cpLearners')}
+  ${it('Staff Accounts', 'Teachers and their subjects', '#/staff')}
+  ${it('School Pass Rate', 'Shown at the top of the page', 'cpKpis')}
+  ${it('Termly Report Form System', 'Report forms for every term', 'cpTop')}
+  ${it('Statistics', 'Pie charts and bar graphs', 'cpStats')}
+  ${it('Class Comparison', 'Form 2A vs Form 2B, same form only', 'cpCompare')}
+  ${it('Teacher Ranking', 'According to how their classes perform', 'cpTeachers')}
+  ${it('Competences Achieved / Competences Not Achieved', 'The result shown for every learner', 'cpLearners')}</div></div>`;
+}
 
 /* ============ HOME ============ */
 PAGE_FN.panel = async () => {
@@ -973,9 +1211,14 @@ PAGE_FN.panel = async () => {
   let ass = 0, pass = 0; S.classes.forEach(cl => computedClass(cl.id, S.allResults).forEach(r => { if (r.sat > 0) { ass++; if (r.achieved) pass++; } }));
   const active = S.learners.filter(l => l.status !== 'TRANSFERRED').length;
   const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators' }[p.k] || ''}</span></a>`).join('');
-  return pageHead('Control Panel', 'Classes, learners, staff and every tool of the system in one place.') + subBanner + `<div class="hero"><small>REPUBLIC OF ZAMBIA</small><h1>MINISTRY OF EDUCATION</h1><div style="margin-top:6px;letter-spacing:.14em">TERMLY REPORT FORM SYSTEM</div></div>
-  <div class="kpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${active}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.filter(p => p.active).length}</b><span>Staff accounts</span></div>
-  <div class="kpi"><b>${ass ? (pass / ass * 100).toFixed(1) + '%' : '–'}</b><span>School pass rate · Term ${S.ctx.term}, ${S.ctx.year}</span></div></div><div class="tile-grid">${tiles}</div>`;
+  CP.D = cpCollect(); const D = CP.D, flagOn = lsGet('lme_flag', {}).on !== false;
+  return pageHead('Control Panel', 'Classes, learners, staff and every tool of the system in one place.') + subBanner + `<div id="cpArea" class="cp-area">${cpFlagToolbar(flagOn)}<div class="hero cp-hero" id="cpTop"><small>REPUBLIC OF ZAMBIA</small><h1>MINISTRY OF EDUCATION</h1><div style="margin-top:6px;letter-spacing:.14em">TERMLY REPORT FORM SYSTEM</div><div class="flag-slot"></div></div>
+  <div class="kpis cp-kpis" id="cpKpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${active}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.filter(p => p.active).length}</b><span>Staff accounts</span></div>
+  <div class="kpi"><b>${ass ? (pass / ass * 100).toFixed(1) + '%' : '–'}</b><span>School pass rate · Term ${S.ctx.term}, ${S.ctx.year}</span></div></div>
+  ${cpFoundHTML(D)}
+  <div class="cp-jump noprint"><button type="button" data-jump="cpStats">Statistics</button><button type="button" data-jump="cpCompare">Class comparison</button><button type="button" data-jump="cpTeachers">Teacher ranking</button><button type="button" data-jump="cpLearners">Learner ranking</button></div>
+  ${cpStatsHTML(D)}${cpCompareHTML(D)}${cpTeachersHTML(D)}${cpLearnersHTML(D)}<div class="tile-grid">${tiles}</div>
+  <div id="zmFlag" class="zm-flag" role="img" aria-label="Flag of Zambia" tabindex="0" title="Drag to move the flag" ${flagOn ? '' : 'hidden'}>${ZM_FLAG}</div></div>`;
 };
 
 /* ============ RESULTS ENTRY ============ */
@@ -991,7 +1234,7 @@ const resultsEnd = async () => {
   const rows = computedClass(c.id), f3 = +c.form >= 3, ed = canManage(c);
   const th = subs.map(s => `<th class="n" title="${esc(staffName(s.teacher_id) || 'No teacher')}">${esc(s.name)}<div style="font-weight:400;font-size:10px;opacity:.8">${esc(staffName(s.teacher_id).split(' ').slice(-1)[0] || '')}</div></th>`).join('');
   const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map((s, i) => { const m = r.marks[i]; return `<td class="n"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${s.id}" value="${m ?? ''}" ${canEditSubject(s, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="numeric" maxlength="3"></td>`; }).join('')}
-  <td class="n" data-c="sat">${r.sat}</td><td class="n" data-c="passed">${r.passed}</td><td class="n" data-c="total">${r.total}</td>${f3 ? `<td class="n" data-c="points"><b>${r.points}</b></td>` : ''}<td class="n" data-c="pos"><b>${r.position}</b></td><td data-c="res">${resCell(r)}</td>
+  <td class="n" data-c="sat">${r.sat}</td><td class="n" data-c="passed">${r.passed}</td><td class="n" data-c="total">${r.total}</td>${f3 ? `<td class="n" data-c="points"><b>${ptsShow(r.points)}</b></td>` : ''}<td class="n" data-c="pos"><b>${r.position}</b></td><td data-c="res">${resCell(r)}</td>
   <td class="noprint">${ed ? `<button class="btn ghost sm" data-edit="${r.id}">Edit</button>` : ''}</td></tr>`).join('');
   return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))}</b><span class="muted">Boys: ${rows.filter(r => r.sex === 'M').length} · Girls: ${rows.filter(r => r.sex === 'F').length} · Class size: ${rows.length}</span><div class="sp" style="flex:1"></div>
   ${ed ? '<button class="btn gold" id="addL">+ Add learner</button><button class="btn ghost" id="bulkL">Paste learners</button><button class="btn ghost" data-upload="1">Upload class list</button>' : ''}<span id="saveState" class="muted"></span></div>
@@ -1056,7 +1299,7 @@ function refreshComputed(c) {
   const f3 = +c.form >= 3;
   computedClass(c.id).forEach(r => {
     const tr = $(`tr[data-id="${r.id}"]`); if (!tr) return; const set = (k, h) => { const el = $(`[data-c="${k}"]`, tr); if (el) el.innerHTML = h; };
-    set('sat', r.sat); set('passed', r.passed); set('total', r.total); if (f3) set('points', `<b>${r.points}</b>`); set('pos', `<b>${r.position}</b>`); set('res', resCell(r));
+    set('sat', r.sat); set('passed', r.passed); set('total', r.total); if (f3) set('points', `<b>${ptsShow(r.points)}</b>`); set('pos', `<b>${r.position}</b>`); set('res', resCell(r));
   });
 }
 PAGE_AFTER.results = el => { setTimeout(() => liveMarkCells(), 0);
@@ -1119,8 +1362,8 @@ function slipHTML(d) {
   return `<div class="slip"><div class="hd"><img class="coa-s" src="${COA}" alt=""><b>REPUBLIC OF ZAMBIA</b><b>MINISTRY OF EDUCATION</b>${school.district ? `<b>${esc(school.district.toUpperCase())} DISTRICT</b>` : ''}<div class="s">${esc((school.name || '').toUpperCase())}</div></div>
   <h3>TERM ${term} RESULTS</h3>
   <div class="meta"><div><span>NAME:</span><b>${esc(fullName(learner))}</b></div><div><span>CLASS:</span><b>Form ${form} ${esc(cls)}</b></div><div><span>SEX:</span><b>${learner.sex || ''}</b></div><div><span>YEAR:</span><b>${year}</b></div>
-  <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div><span>${f3 ? 'POINTS' : 'MARKS'}:</span><b>${f3 ? comp.points : comp.total}</b></div>
-  <div><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
+  <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS ACHIEVED:</span><b>${comp.passed}</b></div><div><span>${f3 ? 'POINTS' : 'MARKS'}:</span><b>${f3 ? comp.points : comp.total}</b></div>
+  <div><span>SUBS NOT ACHIEVED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
   <table><thead><tr><th>SUBJECT</th>${asmHead(d.asm)}<th class="n">MARK (%)</th><th class="n">GRADE</th><th>COMPETENCE LEVEL</th><th>REMARK</th></tr></thead><tbody>${trs}</tbody></table>
   <div class="cm"><b>Class teacher's comment:</b> ${esc(teacherComment(+form, comp))}</div><div class="cm"><b>Head teacher's comment:</b> ${esc(headComment(+form, comp))}</div>
   <div class="sig" ${stampImg ? 'style="margin-top:84px"' : ''}><div>Class teacher: ${esc(classTeacher || '')}</div><div>Head teacher: ${esc(head || '')}</div><div>Date issued: ${fmtDate(issued)}</div></div>${stampImg}</div>`;
@@ -1167,12 +1410,12 @@ PAGE_FN.analysis = async () => {
   const an = subs.map((s, i) => ({ s, a: subjectAnalysis(rows, i, sc) }));
   const sum = (list) => { const p = list.filter(r => r.achieved).length; return { n: list.length, p, f: list.length - p }; }, A = sum(rows), B = sum(boys), G = sum(girls), pc = (x, t) => t ? (x / t * 100).toFixed(1) + '%' : '0.0%';
   return head + `<div class="printable"><div class="card">${schoolHeader()}<div class="row" style="justify-content:center"><b>TERM ${S.ctx.term} · ${S.ctx.year}</b><b>${esc(classLabel(c))}</b><span>Class teacher: ${esc(staffName(c.class_teacher_id))}</span><span>Boys ${boys.length} · Girls ${girls.length} · Size ${rows.length}</span></div></div>
-  <div class="card"><h2>Comprehensive subject analysis</h2><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>SUBJECT</th><th class="n">SAT</th>${sc.map(g => `<th class="n">${g.grade}</th>`).join('')}<th class="n">ABSENT</th><th class="n">MEAN</th><th class="n">PASS %</th><th class="n">QUALITY %</th><th class="n">FAIL %</th></tr></thead><tbody>
+  <div class="card"><h2>Comprehensive subject analysis</h2><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>SUBJECT</th><th class="n">SAT</th>${sc.map(g => `<th class="n">${g.grade}</th>`).join('')}<th class="n">ABSENT</th><th class="n">MEAN</th><th class="n">PASS %</th><th class="n">QUALITY %</th><th class="n">NOT ACHIEVED %</th></tr></thead><tbody>
   ${an.map(({ s, a }) => `<tr><td>${esc(staffName(s.teacher_id))}</td><td><b>${esc(s.name)}</b></td><td class="n">${a.all.sat}</td>${a.all.g.map(x => `<td class="n">${x}</td>`).join('')}<td class="n">${a.all.ab}</td><td class="n">${a.all.mean == null ? '' : a.all.mean.toFixed(1)}</td><td class="n">${pct(a.all.pass)}</td><td class="n">${pct(a.all.quality)}</td><td class="n">${pct(a.all.fail)}</td></tr>`).join('')}</tbody></table></div>
-  <p class="muted" style="margin-bottom:0">Pass % = grades 1-4 · Quality pass % = grades 1-3 · Fail % = grade 5.</p></div>
+  <p class="muted" style="margin-bottom:0">Pass % = grades 1-4 · Quality pass % = grades 1-3 · Not achieved % = grade 5.</p></div>
   <div class="card"><h2>Performance summary – comprehensive pass</h2><div class="tw"><table><thead><tr><th>STATUS</th><th class="n">ALL LEARNERS</th><th class="n">%</th><th class="n">BOYS</th><th class="n">%</th><th class="n">GIRLS</th><th class="n">%</th></tr></thead><tbody>
   <tr><td><b>PASSED</b></td><td class="n">${A.p}</td><td class="n">${pc(A.p, A.n)}</td><td class="n">${B.p}</td><td class="n">${pc(B.p, B.n)}</td><td class="n">${G.p}</td><td class="n">${pc(G.p, G.n)}</td></tr>
-  <tr><td><b>FAILED</b></td><td class="n">${A.f}</td><td class="n">${pc(A.f, A.n)}</td><td class="n">${B.f}</td><td class="n">${pc(B.f, B.n)}</td><td class="n">${G.f}</td><td class="n">${pc(G.f, G.n)}</td></tr>
+  <tr><td><b>COMPETENCES NOT ACHIEVED</b></td><td class="n">${A.f}</td><td class="n">${pc(A.f, A.n)}</td><td class="n">${B.f}</td><td class="n">${pc(B.f, B.n)}</td><td class="n">${G.f}</td><td class="n">${pc(G.f, G.n)}</td></tr>
   <tr><td><b>TOTAL</b></td><td class="n">${A.n}</td><td class="n">100%</td><td class="n">${B.n}</td><td class="n">100%</td><td class="n">${G.n}</td><td class="n">100%</td></tr></tbody></table></div></div>
   <div class="card"><h2>Pass rate by sex – boys vs girls, by subject</h2><div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th class="n">BOYS SAT</th><th class="n">GIRLS SAT</th><th class="n">BOYS PASS %</th><th class="n">GIRLS PASS %</th><th class="n">BOYS QUALITY %</th><th class="n">GIRLS QUALITY %</th><th class="n">GAP (pts)</th></tr></thead><tbody>
   ${an.map(({ s, a }) => { const gap = (a.boys.pass != null && a.girls.pass != null) ? (a.boys.pass - a.girls.pass).toFixed(1) : ''; return `<tr><td><b>${esc(s.name)}</b></td><td class="n">${a.boys.sat}</td><td class="n">${a.girls.sat}</td><td class="n">${pct(a.boys.pass)}</td><td class="n">${pct(a.girls.pass)}</td><td class="n">${pct(a.boys.quality)}</td><td class="n">${pct(a.girls.quality)}</td><td class="n">${gap}</td></tr>`; }).join('')}</tbody></table></div>
@@ -1185,7 +1428,7 @@ PAGE_FN.ranking = async () => {
   const rows = computedClass(c.id).sort((a, b) => a.position - b.position), f3 = +c.form >= 3;
   return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>CLASS RANKING · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year} · Class size ${rows.length}</b><br><span class="muted">${f3 ? 'Ranked on points and marks (position 1 is the best performer).' : 'Ranked on total marks.'}</span></p>
   <div class="tw"><table class="zebra"><thead><tr><th class="n">POSITION</th><th>LEARNER NAME</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">SUBJECTS PASSED</th><th class="n">TOTAL MARKS</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th>RESULT</th></tr></thead><tbody>
-  ${rows.map(r => `<tr><td class="n"><b>${r.position}</b></td><td>${esc(r.name)}</td><td class="n">${r.sex || ''}</td><td class="n">${r.sat}</td><td class="n">${r.passed}</td><td class="n">${r.total}</td>${f3 ? `<td class="n">${r.points}</td>` : ''}<td>${r.achieved ? '<span class="res-ok">COMPETENCE ACHIEVED</span>' : '<span class="res-bad">COMPETENCE NOT ACHIEVED</span>'}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+  ${rows.map(r => `<tr><td class="n"><b>${r.position}</b></td><td>${esc(r.name)}</td><td class="n">${r.sex || ''}</td><td class="n">${r.sat}</td><td class="n">${r.passed}</td><td class="n">${r.total}</td>${f3 ? `<td class="n">${ptsShow(r.points)}</td>` : ''}<td>${r.achieved ? `<span class="res-ok">${RES_OK}</span>` : `<span class="res-bad">${RES_NO}</span>`}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
 
 /* ============ MARK SCHEDULE ============ */
@@ -1194,11 +1437,11 @@ PAGE_FN.schedule = async () => {
   const rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
   return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>MARK SCHEDULE · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year}</b> · Class teacher: ${esc(staffName(c.class_teacher_id))}</p>
   <div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>SURNAME</th><th>FORENAME(S)</th><th class="n">SEX</th>${subs.map(s => `<th class="n">${esc(s.name)}</th>`).join('')}<th class="n">TOTAL</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>STATUS</th></tr></thead><tbody>
-  ${rows.map(r => `<tr><td class="n">${r.sn ?? ''}</td><td>${esc(r.surname)}</td><td>${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${r.marks.map(m => `<td class="n ${m !== 'AB' && gradeOf(m, scaleArr()) === 5 ? 'g5' : ''}">${m ?? ''}</td>`).join('')}<td class="n">${r.total}</td>${f3 ? `<td class="n">${r.points}</td>` : ''}<td class="n">${r.position}</td><td>${r.achieved ? 'PASSED' : 'FAILED'}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+  ${rows.map(r => `<tr><td class="n">${r.sn ?? ''}</td><td>${esc(r.surname)}</td><td>${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${r.marks.map(m => `<td class="n ${m !== 'AB' && gradeOf(m, scaleArr()) === 5 ? 'g5' : ''}">${m ?? ''}</td>`).join('')}<td class="n">${r.total}</td>${f3 ? `<td class="n">${ptsShow(r.points)}</td>` : ''}<td class="n">${r.position}</td><td>${r.achieved ? RES_OK : RES_NO}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
 PAGE_AFTER.schedule = () => { const b = $('#csvSched'); if (!b) return; b.onclick = () => { const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
   const lines = [['SN', 'Surname', 'Forenames', 'Sex', ...subs.map(s => s.name), 'Total', ...(f3 ? ['Points'] : []), 'Position', 'Status'].map(csvCell).join(',')];
-  rows.forEach(r => lines.push([r.sn, r.surname, r.forenames, r.sex, ...r.marks.map(m => m ?? ''), r.total, ...(f3 ? [r.points] : []), r.position, r.achieved ? 'PASSED' : 'FAILED'].map(csvCell).join(',')));
+  rows.forEach(r => lines.push([r.sn, r.surname, r.forenames, r.sex, ...r.marks.map(m => m ?? ''), r.total, ...(f3 ? [ptsShow(r.points)] : []), r.position, r.achieved ? RES_OK : RES_NO].map(csvCell).join(',')));
   download(`mark-schedule-${classLabel(c).replace(/\s+/g, '-')}-T${S.ctx.term}-${S.ctx.year}.csv`, lines.join('\n')); }; };
 
 /* ============ SCHOOL STATISTICS ============ */
@@ -1207,8 +1450,8 @@ function classStat(c, map) { const rows = computedClass(c.id, map); const ass = 
 PAGE_FN.stats = async () => {
   await loadAllResults(); const head = pageHead('School Statistics', `${esc(S.school.name)} · Term ${S.ctx.term}, ${S.ctx.year}`, printBtn()) + ctxBar({ noClass: true });
   const cs = S.classes.map(c => classStat(c, S.allResults)); const T = cs.reduce((a, x) => ({ n: a.n + x.ass, p: a.p + x.passed }), { n: 0, p: 0 }); const rate = T.n ? T.p / T.n * 100 : null;
-  return head + `<div class="printable"><div class="kpis"><div class="kpi"><b>${T.n}</b><span>Learners assessed</span></div><div class="kpi"><b>${T.p}</b><span>Competence achieved</span></div><div class="kpi"><b>${T.n - T.p}</b><span>Not achieved</span></div><div class="kpi"><b>${rate == null ? '–' : rate.toFixed(1) + '%'}</b><span>School pass rate</span></div></div>
-  <div class="card"><h2>Class by class</h2><div class="tw"><table class="zebra"><thead><tr><th>CLASS</th><th>CLASS TEACHER</th><th class="n">BOYS</th><th class="n">GIRLS</th><th class="n">ASSESSED</th><th class="n">PASSED</th><th class="n">FAILED</th><th class="n">PASS %</th><th>PERFORMANCE</th></tr></thead><tbody>
+  return head + `<div class="printable"><div class="kpis"><div class="kpi"><b>${T.n}</b><span>Learners assessed</span></div><div class="kpi"><b>${T.p}</b><span>Competences achieved</span></div><div class="kpi"><b>${T.n - T.p}</b><span>Competences not achieved</span></div><div class="kpi"><b>${rate == null ? '–' : rate.toFixed(1) + '%'}</b><span>School pass rate</span></div></div>
+  <div class="card"><h2>Class by class</h2><div class="tw"><table class="zebra"><thead><tr><th>CLASS</th><th>CLASS TEACHER</th><th class="n">BOYS</th><th class="n">GIRLS</th><th class="n">ASSESSED</th><th class="n">COMPETENCES ACHIEVED</th><th class="n">COMPETENCES NOT ACHIEVED</th><th class="n">PASS %</th><th>PERFORMANCE</th></tr></thead><tbody>
   ${cs.map(x => { const b = x.rate == null ? ['NO RESULTS', 'mute'] : band(x.rate); return `<tr><td><b>${esc(classLabel(x.c))}</b></td><td>${esc(staffName(x.c.class_teacher_id))}</td><td class="n">${x.boys}</td><td class="n">${x.girls}</td><td class="n">${x.ass}</td><td class="n">${x.passed}</td><td class="n">${x.failed}</td><td class="n">${pct(x.rate)}</td><td><span class="pill ${b[1]}">${b[0]}</span></td></tr>`; }).join('')}
   <tr><td colspan="4"><b>SCHOOL</b></td><td class="n"><b>${T.n}</b></td><td class="n"><b>${T.p}</b></td><td class="n"><b>${T.n - T.p}</b></td><td class="n"><b>${pct(rate)}</b></td><td></td></tr></tbody></table></div>
   <p class="muted" style="margin-bottom:0">Bands: EXCELLENT 80%+ · GOOD 60-79% · FAIR 40-59% · NEEDS SUPPORT below 40%.</p></div>
@@ -1275,7 +1518,7 @@ PAGE_FN.scale = async () => {
   return pageHead('Grading Scale', 'Zambia Competence-Based Curriculum (CBC) – every mark (%) becomes a grade 1 to 5 using the minimum marks below.') + `<div class="card"><div class="tw"><table><thead><tr><th class="n">GRADE</th><th class="n">MINIMUM MARK (%)</th><th class="n">MAXIMUM (%)</th><th>COMPETENCE LEVEL</th><th>LEARNER COMMENT (printed on report form)</th><th>PASS?</th></tr></thead><tbody>
   ${sc.map((g, i) => `<tr><td class="n"><b>${g.grade}</b></td><td class="n"><input class="in-y" style="width:70px" type="number" data-g="${g.grade}" data-f="min_mark" value="${g.min_mark}" ${ed ? '' : 'disabled'}></td><td class="n">${i === 0 ? 100 : sc[i - 1].min_mark - 1}</td><td><input class="in-y" data-g="${g.grade}" data-f="level" value="${esc(g.level)}" ${ed ? '' : 'disabled'}></td><td><input class="in-y" style="width:100%;min-width:300px" data-g="${g.grade}" data-f="comment" value="${esc(g.comment)}" ${ed ? '' : 'disabled'}></td><td>${g.grade < sc.length ? '<span class="pill ok">Yes</span>' : '<span class="pill bad">No</span>'}</td></tr>`).join('')}</tbody></table></div>
   <div class="row mt">${ed ? '<button class="btn gold" id="saveScale">Save grading scale</button>' : ''}<div style="flex:1"></div><label class="row"><b>Check a mark:</b> <input id="chk" type="number" value="68" min="0" max="100" class="in-y" style="width:80px"> → grade <b id="chkG"></b> <span id="chkL" class="muted"></span></label></div>
-  <p class="muted">Grade = 1 + number of minimum marks above the learner's mark. A learner passes a subject with grades 1-4; grade 5 is a fail. Under CBC, learners are assessed through School-Based Assessment (30%) and a final examination (70%).</p></div>`;
+  <p class="muted">Grade = 1 + number of minimum marks above the learner's mark. A learner passes a subject with grades 1-4; grade 5 means the competence is not achieved. Under CBC, learners are assessed through School-Based Assessment (30%) and a final examination (70%).</p></div>`;
 };
 PAGE_AFTER.scale = el => {
   const upd = () => { const sc = scaleArr(); const cur = $$('[data-f="min_mark"]', el).map(i => ({ grade: +i.dataset.g, min_mark: +i.value, level: '' })); const v = +$('#chk').value; const g = gradeOf(v, cur.length ? cur : sc); $('#chkG').textContent = g ?? ''; $('#chkL').textContent = g ? levelOf(g, sc) : ''; };
@@ -1926,10 +2169,8 @@ const DEFAULT_LOGO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAY
 async function applyMedia() {
   const m = await getMedia(); const LG = m.logo ? m.logo.data : DEFAULT_LOGO; TXTS = m.tx || {}; refreshTXT();
   const au1 = $('.auth'); if (au1 && !$('.corner-coa', au1)) au1.insertAdjacentHTML('afterbegin', `<img class="corner-coa" alt="Zambia coat of arms" src="${COA}">`);
-  const h1 = $('.hero'); if (h1 && !$('.hero-coa', h1)) h1.insertAdjacentHTML('beforeend', `<img class="hero-coa" alt="Zambia coat of arms" src="${COA}">`);
   $$(".top-logo").forEach(i => i.src = LG);
   const au0 = $(".auth"); if (au0 && !$(".corner-logo", au0)) au0.insertAdjacentHTML("afterbegin", `<img class="corner-logo" alt="LME logo" src="${LG}">`);
-  const h0 = $(".hero"); if (h0 && !$(".hero-logo", h0)) h0.insertAdjacentHTML("beforeend", `<img class="hero-logo" alt="LME logo" src="${LG}">`);
   const au = $('.auth'); if (au && m.banners.length) au.style.background = `linear-gradient(rgba(22,42,69,.72),rgba(22,42,69,.72)), url("${m.banners[Math.floor(Math.random() * m.banners.length)].data}") center/cover fixed`;
   const h = $('.hero'); if (h && m.banners.length && !$('.slides', h)) {
     h.insertAdjacentHTML('afterbegin', `<div class="slides">${m.banners.map((b, i) => `<i class="${i ? '' : 'on'}" style="background-image:url('${b.data}')"></i>`).join('')}<u></u></div>`); clearInterval(S._slide);
@@ -2127,7 +2368,13 @@ function landingHero(m, cta) {
       <h4>Why issuing results matters</h4>
       <p><b>Learners:</b> know where they stand and what to improve next.</p><p><b>Parents:</b> see real progress and become partners in learning.</p>
       <p><b>The school:</b> plans teaching, support and improvement.</p><p><b>The nation:</b> builds skills, guides planning and grows development.</p>
-      <div class="slogan">RESULTS TODAY. A STRONGER NATION TOMORROW.</div></div></div>
+      <div class="slogan">RESULTS TODAY. A STRONGER NATION TOMORROW.</div></div>
+      <div class="pub-words lw lfree"><h2>Free education is not just free. It is freedom.</h2>
+        <p class="lead">The Government of Zambia made it a law that education must be free for all, regardless of background.</p>
+        <p>Education is the backbone of economic growth. When a country educates its people, it builds teachers, doctors, engineers, farmers, and leaders. It reduces poverty and creates jobs.</p>
+        <p>It gives every child, whether rich or poor, the chance to learn, to dream, and to become somebody in life.</p>
+        <p>When education is free, no child is left behind because of money. A child from Chelston, from Kanyama, from a small village, all stand on the same starting line.</p>
+        <p class="close">That is true equality. That is true development. A country that educates its children for free is building its future for free.</p></div></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
 async function renderPublic(key) {
@@ -2351,4 +2598,38 @@ function renderParentPortal() {
   scan();
 })();
 </script>
+<style id="cp-extra-css">
+/* control panel: wider banner, flag, sections */
+.cp-area{position:relative}
+.cp-hero{padding:72px 22px 36px!important}.cp-hero .flag-slot{height:170px;margin-top:18px}
+.cp-area .kpis.cp-kpis{margin-top:44px}
+.zm-flag{position:absolute;z-index:8;width:230px;aspect-ratio:3/2;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;line-height:0;border-radius:14px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
+.zm-flag[hidden]{display:none}.zm-flag svg{width:100%;height:100%;display:block;border-radius:14px;pointer-events:none}
+.zm-flag.drag{cursor:grabbing;filter:drop-shadow(0 16px 26px rgba(0,0,0,.5))}.zm-flag:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.flagbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-left:5px solid #198A00;border-radius:10px;padding:7px 12px;margin-bottom:12px}
+.flagbar [hidden]{display:none!important}.flagbar-t{font-weight:700;color:var(--navy);margin-right:4px}.flagbar-m{display:inline-flex;flex-wrap:wrap;gap:6px}.flagbar-h{font-size:12px;color:var(--mute)}
+.fbtn{border:1px solid var(--navy);background:#fff;color:var(--navy);border-radius:7px;padding:4px 11px;font-weight:600}.fbtn:hover{background:#eef2f7}
+.cp-jump{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.cp-jump button{border:1px solid var(--navy);background:#fff;color:var(--navy);border-radius:999px;padding:5px 14px;font-weight:600}.cp-jump button:hover{background:var(--navy);color:#fff}
+.cp-sec{scroll-margin-top:12px}.cp-sec>h2{margin-bottom:.3em}
+.cp-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:12px}.cp-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}
+.cp-ch{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fbfdff;min-width:0}.cp-ch h3{font-size:.95rem;margin-bottom:.6em}
+.cp-pie{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}.cp-pie svg{width:170px;height:170px;flex:none}
+.cp-leg{list-style:none;margin:0;padding:0;font-size:12px;min-width:120px}.cp-leg li{display:flex;gap:7px;align-items:center;margin:3px 0}.cp-leg i{width:11px;height:11px;border-radius:3px;flex:none}.cp-leg b{margin-left:auto;padding-left:12px}
+.cp-leg.row-leg{display:flex;gap:16px;justify-content:center;margin-top:4px}.cp-bars{overflow-x:auto}
+.cp-ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}.cp-ctl label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:var(--mute)}.cp-vs{font-weight:800;color:var(--gold-d);padding-bottom:8px}
+.cp-verdict{background:var(--cream);border:1px solid #ecdca0;border-radius:8px;padding:9px 12px;font-weight:600;color:#5b4b12;margin-bottom:10px}
+.cp-empty{padding:14px 0;text-align:center}
+.cp-found-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.cp-found-i{display:flex;flex-direction:column;gap:3px;text-align:left;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:9px;padding:9px 12px;font:inherit;cursor:pointer}
+.cp-found-i:hover{background:#f6f9fd;border-left-color:var(--navy)}.cp-found-i b{color:var(--navy)}.cp-found-i span{font-size:12px;color:var(--mute)}
+.res-ok{color:var(--green);font-weight:700}.res-bad{color:var(--red);font-weight:700}
+/* home page: welcome + free education, stacked */
+.lmain{flex-direction:column!important;align-items:flex-end!important;justify-content:center!important;gap:18px;padding:12px 34px 26px!important}
+.lw{width:min(520px,100%)!important}
+.lfree h2{font:700 1.3rem/1.3 Georgia,"Times New Roman",serif;color:var(--gold);margin:0 0 10px;letter-spacing:.01em}
+.lfree .lead{font-weight:700;color:#fff;font-size:14.5px;margin-bottom:10px}.lfree p{margin:0 0 9px;line-height:1.55}
+.lfree .close{margin-top:12px;padding-top:11px;border-top:1px solid rgba(224,160,67,.35);font-weight:700;font-style:italic;color:var(--gold)}
+@media(max-width:980px){.lmain{align-items:center!important;padding:10px 14px 20px!important}}
+@media(max-width:560px){.cp-hero{padding:56px 14px 28px!important}.cp-hero .flag-slot{height:130px}}
+</style>
 </body></html>
