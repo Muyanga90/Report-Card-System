@@ -1,5 +1,58 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8">
+<script>
+(() => {
+  const real = window.fetch.bind(window);
+  const api = (path, o = {}) => real(CFG.SUPABASE_URL + '/rest/v1/' + path, { ...o, headers: { apikey: CFG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + CFG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' } });
+  const live = () => typeof CFG !== 'undefined' && /^https/.test(CFG.SUPABASE_URL || '');
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+  let lastError = '';
+  const el = (id, css, html) => { let d = document.getElementById(id); if (!d) { d = document.createElement('div'); d.id = id; d.style.cssText = css; document.body.appendChild(d); } if (html) d.innerHTML = html; return d; };
+  const send = async body => { const r = await api('fault_reports', { method: 'POST', body }); if (!r.ok) throw new Error(); };
+
+  function maintenance(detail) {
+    lastError = detail || lastError;
+    if (!document.body || document.getElementById('mnt')) return;
+    const d = el('mnt', 'position:fixed;inset:0;z-index:99999;background:#0b2545;color:#fff;display:flex;align-items:center;justify-content:center;padding:20px',
+      `<div style="max-width:420px;width:100%"><h2>System under maintenance</h2><p>Please report the exact problem you are facing now.</p>
+      <textarea id="mntT" rows="5" style="width:100%;color:#000;background:#fff" placeholder="What were you doing, and what happened?"></textarea>
+      <p id="mntM"></p><button class="btn gold" id="mntS">Send report</button> <button class="btn" id="mntR">Try again</button></div>`);
+    d.querySelector('#mntR').onclick = () => location.reload();
+    d.querySelector('#mntS').onclick = async () => {
+      const text = d.querySelector('#mntT').value.trim(), m = d.querySelector('#mntM');
+      if (!text) { m.textContent = 'Type the problem first.'; return; }
+      const p = typeof S !== 'undefined' && S.profile || {};
+      const body = JSON.stringify({ problem: text, error: lastError.slice(0, 500), page: location.hash, user_email: p.email || null });
+      try { await send(body); m.textContent = 'Thank you. Your report has been sent.'; d.querySelector('#mntS').disabled = true; }
+      catch { store('lme_fault', body); m.textContent = 'Saved on this device. It will be sent when the system is back.'; }
+    };
+  }
+
+  window.fetch = async (...a) => {
+    const url = String(a[0] && a[0].url || a[0]), ours = url.includes('.supabase.co');
+    try { const r = await real(...a); if (ours && r.status >= 500) maintenance('Server error ' + r.status); return r; }
+    catch (e) { if (ours && e.name !== 'AbortError') maintenance('Cannot reach the server'); throw e; }
+  };
+  window.addEventListener('error', e => { if (e.filename && e.message) maintenance(e.message); });
+  window.addEventListener('unhandledrejection', e => { const m = String(e.reason && e.reason.message || e.reason); if (/TypeError|ReferenceError|is not (a function|defined)|Cannot read/.test((e.reason && e.reason.name) + ' ' + m)) maintenance(m); });
+
+  async function check() {
+    if (!live()) return;
+    try {
+      const x = (await (await api('system_status?id=eq.1')).json())[0]; if (!x) return;
+      const queued = store('lme_fault'); if (queued) { await send(queued); store('lme_fault', ''); }
+      if (x.status === 'maintenance') maintenance('Maintenance switched on by administrator');
+      if (x.status === 'restored' && store('lme_seen') !== x.message) {
+        const m = document.getElementById('mnt'); if (m) m.remove();
+        const b = el('restored', 'position:fixed;left:10px;right:10px;top:10px;z-index:99999;background:#136f3a;color:#fff;padding:14px;border-radius:8px');
+        b.textContent = x.message + ' '; const ok = document.createElement('button'); ok.textContent = 'OK'; ok.onclick = () => { store('lme_seen', x.message); b.remove(); }; b.appendChild(ok);
+      }
+    } catch { }
+  }
+  window.addEventListener('load', check); setInterval(check, 60000);
+})();
+</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LME Termly Report Form System</title>
 <meta name="theme-color" content="#1F3A5F">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F3A5F'/%3E%3Ctext x='16' y='22' font-size='14' font-weight='700' text-anchor='middle' fill='%23E3C766' font-family='Arial'%3ELME%3C/text%3E%3C/svg%3E">
