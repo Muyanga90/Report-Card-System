@@ -1251,7 +1251,7 @@ PAGE_FN.parents = async () => {
   }
   const cc = lsGet('lme_cc', '260'), msg = lsGet('lme_msg_pdf', DEFAULT_MSG);
   return head + `<div class="card noprint"><div class="grid2"><div class="field"><label>Country code (Zambia: 260, for +260)</label><input id="ccIn" value="${esc(cc)}"></div><div class="field"><label>Parent portal link (give this to parents)</label><input readonly value="${esc(portalLink())}" onclick="this.select()"></div></div>
-  <div class="field"><label>Message template — use {name} {code} {link} {school} {term} {year} {result} {position} {size} {marks}</label><textarea id="msgIn">${esc(msg)}</textarea></div><div class="field"><label>Write emails in</label><select id="mailApp">${optList([['gmail', 'Gmail'], ['yahoo', 'Yahoo Mail'], ['app', 'Email app on this device']], lsGet('lme_mail', 'gmail'))}</select></div><p class="muted" style="margin:0">Parents see only their own child's result slip after typing the private access code, and can download it as a PDF or CSV. Ask learners' guardians for phone numbers via <b>Results Entry → Edit</b>.</p></div>
+  <div class="field"><label>Message template — use {name} {code} {link} {school} {term} {year} {result} {position} {size} {marks}</label><textarea id="msgIn">${esc(msg)}</textarea></div><div class="field"><label>Send WhatsApp from</label><select id="waMode">${optList([['own', 'My own WhatsApp (any type, I press Send)'], ['auto', 'Automatic (needs WhatsApp Business Platform)']], lsGet('lme_wamode', 'own'))}</select></div><div class="field"><label>Write emails in</label><select id="mailApp">${optList([['gmail', 'Gmail'], ['yahoo', 'Yahoo Mail'], ['app', 'Email app on this device']], lsGet('lme_mail', 'gmail'))}</select></div><p class="muted" style="margin:0">Parents see only their own child's result slip after typing the private access code, and can download it as a PDF or CSV. Ask learners' guardians for phone numbers via <b>Results Entry → Edit</b>.</p></div>
   <div class="card"><div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th>GUARDIAN</th><th>PHONE</th><th>EMAIL</th><th>ACCESS CODE</th><th class="noprint">SEND</th></tr></thead><tbody>
   ${learnersOf(c.id).map(l => `<tr><td class="n">${l.sn ?? ''}</td><td>${esc(fullName(l))}</td><td>${esc(l.guardian_name)}</td><td>${esc(l.guardian_phone)}</td><td>${esc(l.guardian_email)}</td><td><code>${esc(l.access_code)}</code></td><td class="noprint"><button class="btn ghost sm" data-w="${l.id}">WhatsApp</button> <button class="btn ghost sm" data-sms="${l.id}">SMS</button> <button class="btn ghost sm" data-mail="${l.id}">Email</button></td></tr>`).join('')}</tbody></table></div></div>`;
 };
@@ -1259,6 +1259,7 @@ PAGE_AFTER.parents = el => {
   const c = curClass(); if (!c) return;
   const rowsC = (() => { try { return computedClass(c.id); } catch { return []; } })(), subs = subjectsOf(c.id), info = l => rowsC.find(r => r.id === l.id) || {};
   const text = l => ($('#msgIn').value || DEFAULT_MSG).replace(/\{name\}/g, fullName(l)).replace(/\{code\}/g, l.access_code).replace(/\{link\}/g, portalLink()).replace(/\{school\}/g, S.school.name).replace(/\{term\}/g, S.ctx.term).replace(/\{year\}/g, S.ctx.year).replace(/\{result\}/g, info(l).result || '').replace(/\{position\}/g, info(l).position ?? '').replace(/\{size\}/g, rowsC.length).replace(/\{marks\}/g, (info(l).marks || []).map((m, i) => (subs[i] ? subs[i].name : '') + ' ' + (m === null || m === undefined ? '-' : m)).join(', '));
+  $('#waMode', el).onchange = e => lsSet('lme_wamode', e.target.value);
   $('#mailApp', el).onchange = e => lsSet('lme_mail', e.target.value);
   $('#msgIn', el).oninput = e => lsSet('lme_msg_pdf', e.target.value); $('#ccIn', el).oninput = e => lsSet('lme_cc', e.target.value);
   el.addEventListener('click', e => {
@@ -1290,7 +1291,7 @@ PAGE_AFTER.parents = el => {
       ${held ? '<p class="res-bad">Your Parent Notice says results are NOT out for this term. Check before you send.</p>' : ''}
       <div class="row"><button class="btn gold" id="goSend" disabled>Preparing PDFs…</button><button class="btn ghost" id="goMail" style="display:none">Open next email draft</button></div>
       <p id="mailSt" class="muted"></p><p id="waSt" class="muted"></p>
-      ${wa.length ? `<p class="muted">${phone ? 'For each parent, choose WhatsApp and then that parent’s chat in the share list. The PDF is attached.' : 'For each parent, the PDF downloads and their chat opens. In WhatsApp, click the paperclip, attach that PDF and press Send.'}</p>` : ''}` });
+      ` });
     await new Promise(r => setTimeout(r, 50));
     const btn = $('#goSend'); if (!btn) return;
     await loadPdfLib();
@@ -1303,41 +1304,61 @@ PAGE_AFTER.parents = el => {
       x.name = `${fullName(x.l)} - Term ${S.ctx.term} ${S.ctx.year}`.replace(/[^\w\- ]+/g, '') + '.pdf';
       x.pdf = await html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: .9 }, html2canvas: { scale: 1.6 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(slip).outputPdf('blob');
     }
-    let i = 0, m = 0, emailed = false;
+    let i = 0, m = 0;
+    const autoWa = lsGet('lme_wamode', 'own') === 'auto';
     const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-    const nextWa = () => {
-      if (i < wa.length) {
-        const x = wa[i], done = () => { i++; $('#waSt').textContent = `WhatsApp: ${i} of ${wa.length} prepared`; btn.textContent = i < wa.length ? 'Next parent' : 'Done'; btn.disabled = i >= wa.length; if (i === wa.length) DB.audit('whatsapp.send', `${wa.length} parents, ${classLabel(c)}`); };
+    /* Used only when automatic WhatsApp is not set up: one press per parent */
+    const manualWa = () => {
+      btn.disabled = false; btn.textContent = 'Open WhatsApp for next parent';
+      btn.onclick = () => {
+        const x = wa[i]; if (!x) return;
+        const done = () => { i++; $('#waSt').textContent = `WhatsApp: ${i} of ${wa.length} prepared`; if (i >= wa.length) { btn.disabled = true; btn.textContent = 'Done'; } };
         const file = new File([x.pdf], x.name, { type: 'application/pdf' });
-        $('#waSt').textContent = `Sharing ${fullName(x.l)}'s results to +${x.ph}`;
         if (phone && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], text: text(x.l) }).then(done).catch(() => { });
         else { download(x.name, x.pdf, 'application/pdf'); window.open(`https://wa.me/${x.ph}?text=${encodeURIComponent(text(x.l))}`, '_blank'); done(); }
-      } else { btn.textContent = 'Done'; btn.disabled = true; }
+      };
     };
-    const sendMail = async () => {
-      if (!em.length) return;
-      const st = $('#mailSt'); st.textContent = 'Sending emails…';
-      const data = { sent: 0, failed: [] };
+    const mailDrafts = () => {
+      const g = $('#goMail'); g.style.display = '';
+      g.onclick = () => { const x = em[m]; if (!x) return; download(x.name, x.pdf, 'application/pdf'); openMail(x.mail, subject(x), text(x.l)); m++; $('#mailSt').textContent = `Email drafts: ${m} of ${em.length} opened`; if (m >= em.length) g.disabled = true; };
+    };
+    const sendAuto = async () => {
+      const mailSt = $('#mailSt'), waSt = $('#waSt'), mail = { sent: 0, failed: [] }, app = { sent: 0, failed: [], ready: true, error: '' };
+      btn.disabled = true; btn.textContent = 'Sending…';
       try {
         if (!LIVE) throw new Error('demo mode');
-        for (let k = 0; k < em.length; k += 5) {
-          const messages = await Promise.all(em.slice(k, k + 5).map(async x => ({ learner_id: x.l.id, subject: subject(x), text: text(x.l), filename: x.name, pdf: await b64(x.pdf) })));
+        for (let k = 0; k < ready.length; k += 3) {
+          const messages = await Promise.all(ready.slice(k, k + 3).map(async x => ({ learner_id: x.l.id, email: !!x.mail, whatsapp: autoWa && !!x.ph, cc, term: `${S.ctx.term}, ${S.ctx.year}`, subject: subject(x), text: text(x.l), filename: x.name, pdf: await b64(x.pdf) })));
           const { data: d, error } = await sb.functions.invoke('super-task', { body: { messages } });
-          if (error || !d || d.error) throw new Error(`${data.sent} sent, then: ${(d && d.error) || (error && error.message) || 'no reply'}`);
-          data.sent += d.sent; data.failed.push(...d.failed);
-          if (!d.pdf) throw new Error(`${data.sent} sent WITHOUT the PDF: update the super-task function in Supabase`);
-          st.textContent = `Sending emails… ${data.sent} sent`;
+          if (error || !d || d.error) throw new Error((d && d.error) || (error && error.message) || 'no reply');
+          if (!d.wa) throw new Error('update the super-task function in Supabase');
+          mail.sent += d.sent; mail.failed.push(...d.failed); if (d.mailError) mail.error = d.mailError;
+          app.sent += d.wa.sent; app.failed.push(...d.wa.failed); app.ready = d.wa.ready; app.error = d.wa.error || app.error;
+          if (em.length) mailSt.textContent = `Email: ${mail.sent} sent…`;
+          if (autoWa && wa.length && app.ready) waSt.textContent = `WhatsApp: ${app.sent} sent…`;
         }
-        st.textContent = `Email: ${data.sent} sent with PDF${data.failed.length ? `, ${data.failed.length} failed: ${data.failed.join(', ')}` : ''}`;
-        DB.audit('email.send', `${data.sent} parents, ${classLabel(c)}`);
       } catch (e) {
-        st.textContent = `Automatic email is not working (${e.message}). You can use "Open next email draft" and attach each PDF.`;
-        const g = $('#goMail'); g.style.display = '';
-        g.onclick = () => { const x = em[m]; if (!x) return; download(x.name, x.pdf, 'application/pdf'); openMail(x.mail, subject(x), text(x.l)); m++; st.textContent = `Email drafts: ${m} of ${em.length} opened`; if (m >= em.length) g.disabled = true; };
+        mailSt.textContent = `Sending stopped: ${e.message}. Already sent: ${mail.sent} email, ${app.sent} WhatsApp.`;
+        if (em.length && !mail.sent) mailDrafts();
+        if (wa.length && !app.sent) manualWa(); else { btn.textContent = 'Stopped'; }
+        return;
       }
+      if (em.length) { mailSt.textContent = mail.error ? `Email not sent: ${mail.error}` : `Email: ${mail.sent} sent${mail.failed.length ? `, failed for ${mail.failed.join(', ')}` : ''}`; if (mail.error) mailDrafts(); }
+      if (mail.sent) DB.audit('email.send', `${mail.sent} parents, ${classLabel(c)}`);
+      if (wa.length && (!autoWa || !app.ready)) { waSt.textContent = autoWa ? 'Automatic WhatsApp is not set up yet.' : `${wa.length} parents to send from your WhatsApp.`; manualWa(); return; }
+      if (wa.length) waSt.textContent = `WhatsApp: ${app.sent} accepted for delivery${app.failed.length ? `, failed for ${app.failed.join(', ')} (${app.error})` : ''}`;
+      if (app.sent) DB.audit('whatsapp.send', `${app.sent} parents, ${classLabel(c)}`);
+      btn.textContent = 'Done';
     };
-    btn.disabled = false; btn.textContent = 'Send results';
-    btn.onclick = () => { if (wa.length) nextWa(); else { btn.disabled = true; btn.textContent = 'Done'; } if (!emailed) { emailed = true; sendMail(); } };
+    /* Nothing to send automatically: go straight to the WhatsApp button */
+    if (!autoWa && !em.length) return manualWa();
+    /* Sends by itself after a short countdown; Cancel stops it */
+    for (let n = 10; n > 0; n--) {
+      if (!btn.isConnected) return;
+      btn.textContent = `Sending in ${n}… (press Cancel to stop)`;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    if (btn.isConnected) await sendAuto();
   });
   $('#csvPar').onclick = () => { const lines = [['SN', 'Learner', 'Class', 'Guardian', 'Phone', 'Email', 'Access code'].join(',')]; learnersOf(c.id).forEach(l => lines.push([l.sn, fullName(l), classLabel(c), l.guardian_name, l.guardian_phone, l.guardian_email, l.access_code].map(csvCell).join(','))); download('parent-access-codes.csv', lines.join('\n')); };
 };
@@ -2150,14 +2171,21 @@ function startQuotes() {
 }
 
 /* ============ PARENT PORTAL (no login) ============ */
+/* Terms of this year and last year; Zambian terms: Jan–Apr, May–Aug, Sep–Dec */
+function periodOptions(prev) {
+  const now = new Date(), y = now.getFullYear(), cur = Math.floor(now.getMonth() / 4) + 1, list = [[cur, y]];
+  for (const yr of [y, y - 1]) for (const t of [3, 2, 1]) if (yr < y || t < cur) list.push([t, yr]);
+  const want = list.some(([t, yr]) => t === +prev.term && yr === +prev.year) ? `${+prev.term}|${+prev.year}` : `${cur}|${y}`;
+  return list.map(([t, yr], i) => `<option value="${t}|${yr}" ${`${t}|${yr}` === want ? 'selected' : ''}>${i ? '' : 'Current term: '}Term ${t}, ${yr}</option>`).join('');
+}
 function renderParentPortal() {
-  const prev = lsGet('lme_parent', { term: 3, year: new Date().getFullYear() });
+  const prev = {};
   $('#root').innerHTML = `<div class="auth" style="align-items:flex-start"><div style="width:min(820px,100%)"><div class="box" style="width:100%;margin:0 auto 16px"><div class="logo"><small>REPUBLIC OF ZAMBIA · MINISTRY OF EDUCATION</small><h1>Parent / Guardian Result Slip</h1></div>
-  <div id="nboard"></div><p class="muted center">Enter the private access code you were given for your child.</p><div class="grid2"><div class="field"><label>Access code</label><input id="pc" placeholder="P001-12345" autocomplete="off"></div><div class="field"><label>Term / Year</label><div class="row"><select id="pt">${[1, 2, 3].map(t => `<option ${t === +prev.term ? 'selected' : ''}>${t}</option>`).join('')}</select><input id="py" type="number" value="${prev.year}" style="width:100px"></div></div></div>
+  <div id="nboard"></div><p class="muted center">Enter the private access code you were given for your child.</p><div class="grid2"><div class="field"><label>Access code</label><input id="pc" placeholder="P001-12345" autocomplete="off"></div><div class="field"><label>Which results?</label><select id="pper">${periodOptions(prev)}</select></div></div>
   <button class="btn gold" id="pgo" style="width:100%">View result slip</button><p id="pmsg" class="center muted"></p><p class="center" style="margin:0"><a href="#" id="pback">&larr; Back to main menu</a></p></div><div id="pout"></div></div></div>`;
   $('#pback').onclick = e => { e.preventDefault(); if (S.profile) { location.hash = ''; enterApp(S.profile); } else location.hash = '#/menu'; };
   $('#pgo').onclick = () => guard(async () => {
-    const code = $('#pc').value.trim(), term = +$('#pt').value, year = +$('#py').value; lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
+    const code = $('#pc').value.trim(), [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
     { const lk = secLocked(); if (lk) { $('#pmsg').textContent = `Too many wrong codes. Try again in ${lk} minute(s).`; return; } }
     $('#pmsg').textContent = 'Checking…'; const d = await DB.parentLookup(code, term, year);
     if (!d) { secFail('parent portal', 'access-code'); $('#pmsg').innerHTML = '<span class="res-bad">INVALID CODE – please check it and try again</span>'; $('#pout').innerHTML = ''; return; }
@@ -2165,7 +2193,7 @@ function renderParentPortal() {
     { const nn = await loadNotice(d.school.name); lsSet('lme_parent_school', d.school.name); parentBoard(d.school.name); if (nn && !nn.open && +nn.term === term && +nn.year === year) { $('#pout').innerHTML = noticeCard(nn); $('#pmsg').innerHTML = ''; return; } }
     const sc = (d.scale || []).map(g => ({ ...g, grade: +g.grade, min_mark: +g.min_mark })), form = +d.class.form;
     const rows = computeClass((d.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null ? null : Number(m))) })), form, sc.length ? sc : DEFAULT_SCALE);
-    const me = rows.find(r => r.id === d.learner.id); if (!me) { $('#pmsg').textContent = 'No results found'; return; }
+    const me = rows.find(r => r.id === d.learner.id); if (!me || !me.marks.some(m => m !== null)) { $('#pmsg').textContent = `No results found for Term ${term}, ${year}`; $('#pout').innerHTML = ''; return; }
     const stamp = await loadStamp(d.school.name);
     const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher });
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
