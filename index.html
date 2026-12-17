@@ -2454,10 +2454,18 @@ async function renderPublic(key) {
     <div class="menu-sec"><h2>Teachers &amp; Administrators</h2><div class="menu-grid">
       <a class="mcard staff" href="#/login"><svg viewBox="0 0 24 24">${MI.lock}</svg><b>Staff login</b><span>Sign in to enter marks, print report forms and manage the school.</span></a></div></div></div>
     <div class="pub-cta" style="padding-top:6px"><a class="pub-link" href="#/">&larr; Back to welcome page</a></div><div class="pub-foot">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div>`);
-  const m = await getMedia();
+  const m = { logo: null, banners: [] };
   pubShell(`<div class="landing">${landingHero(m, PUB_CTA)}
     ${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
   startQuotes(); startSlides();
+  const box = $('.lslides');
+  getMedia().then(full => {
+    if (!box || !box.isConnected || !full.banners.length) return;
+    const t = document.createElement('div'); t.innerHTML = landingHero(full, PUB_CTA);
+    box.innerHTML = $('.lslides', t).innerHTML;
+    const dots = $('.ldots'), fresh = $('.ldots', t); if (dots && fresh) dots.innerHTML = fresh.innerHTML;
+    startSlides();
+  });
 }
 DB.requestTransfer = async d => {
   if (LIVE) { const { data, error } = await sb.rpc('submit_transfer_request', { p_code: d.code, p_guardian: d.guardian, p_phone: d.phone, p_to_school: d.to_school, p_to_district: d.to_district, p_reason: d.reason }); if (error) throw error; return !!data; }
