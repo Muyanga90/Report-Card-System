@@ -693,6 +693,7 @@ const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
 const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
 const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => fullName(a).localeCompare(fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
 const subjectList = () => (S.school && S.school.subject_list) || [];
+const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const openSubjects = () => S.subjects.filter(s => !s.teacher_id && subjectList().includes(s.name) && S.classes.some(c => c.id === s.class_id));
 const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
@@ -712,7 +713,7 @@ function canEditSubject(sub, cls) {
   if (!S.profile) return false;
   if (can('manage_marks')) return true;
   if (isLocked(sub.id)) return false;
-  return sub.teacher_id === S.profile.id;
+  return sub.teacher_id === S.profile.id && listed(sub.name);
 }
 function classRows(cid, map = S.results) {
   const subs = subjectsOf(cid);
@@ -1457,7 +1458,7 @@ PAGE_FN.print = async () => {
   const rows = computedClass(c.id), ct = classTermOf(c.id, S.ctx.term, S.ctx.year);
   const notReady = subjectsOf(c.id).some(s => !rows.some(r => r.marks[subjectsOf(c.id).indexOf(s)] !== null));
   return head + `<div class="card noprint"><div class="row"><span class="${notReady ? 'pill warn' : 'pill ok'}">${notReady ? 'NOT READY – some subjects have no marks yet' : 'READY TO PRINT'}</span><span class="muted">${rows.length} pages to print</span>
-  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}"></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}"></label><button class="btn ghost" id="ct_save">Save dates</button>
+  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<button class="btn ghost" id="ct_save">Save dates</button>' : '<span class="muted">Dates are set by the administration.</span>'}
   <div style="flex:1"></div><button class="btn ghost" id="pSel">Print selected</button><button class="btn gold" id="pAll">Print whole class</button></div>
   <div class="tw mt" style="max-height:200px"><table><tbody>${rows.map(r => `<tr><td style="width:30px"><input type="checkbox" class="pk" value="${r.id}"></td><td>${r.sn ?? ''}</td><td>${esc(r.name)}</td><td>${r.sex || ''}</td><td>Pos ${r.position}</td><td><button class="btn ghost sm" data-prev="${r.id}">Preview</button></td></tr>`).join('')}</tbody></table></div></div>
   ${can('edit_stamp') ? `<div class="card noprint"><h2>Official date stamp</h2><p class="muted">The stamp is added automatically to <b>every</b> report form of this school (printing and the parent download). The automatic stamp shows the <b>Date issued</b> set above.</p>
@@ -1478,7 +1479,7 @@ PAGE_AFTER.print = el => {
     const dl = $('#stDel', el); if (dl) dl.onclick = async () => { if (await confirmBox('Remove the date stamp from all report forms of this school?', 'Remove stamp')) guard(async () => { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); _media = null; S.stamp = null; await DB.audit('stamp.remove', S.school.name); toast('Stamp removed'); route(); }); };
     $('#stSave', el).onclick = () => guard(async () => { const g = cfg(); if (g.mode === 'image' && !g.image) return toast('Choose a stamp image first', true); await saveStamp(g); await DB.audit('stamp.edit', g.on ? g.mode : 'off'); toast('Stamp saved'); route(); });
   } const rows = computedClass(c.id); const ct = () => classTermOf(c.id, S.ctx.term, S.ctx.year);
-  $('#ct_save', el).onclick = () => guard(async () => { const [r] = await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
+  if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { const [r] = await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
   el.addEventListener('click', e => { const b = e.target.closest('[data-prev]'); if (b) $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === b.dataset.prev), rows, ct()); });
   $('#pAll', el).onclick = () => printHTML(rows.map(r => slipFor(c, r, rows, ct())).join(''));
   $('#pSel', el).onclick = () => { const ids = $$('.pk:checked', el).map(x => x.value); if (!ids.length) return toast('Tick at least one learner', true); printHTML(rows.filter(r => ids.includes(r.id)).map(r => slipFor(c, r, rows, ct())).join('')); };
@@ -1849,9 +1850,9 @@ function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) 
 /* --- My Marks: a teacher enters results for one of their own class-subjects --- */
 PAGE_FN.mymarks = async () => {
   await loadLocks();
-  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && S.classes.some(c => c.id === s.class_id));
+  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
-  if (!mine.length) return head + `<div class="card"><h2>No subjects assigned to you</h2><p>Ask your administrator to assign you to a subject in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>` + claimCard();
+  if (!mine.length) return head + `<div class="card"><h2>Choose your subject</h2><p>Select a subject below before you can enter marks.</p></div>` + claimCard();
   const sel = mine.find(s => s.id === lsGet('lme_mysub', null)) || mine.find(s => s.class_id === S.ctx.classId) || mine[0]; S._mySel = sel;
   if (S.ctx.classId !== sel.class_id) { S.ctx.classId = sel.class_id; saveCtx(); await loadResults(); }
   const c = curClass(), sc = scaleArr(), locked = isLocked(sel.id) && !isAdmin(), rows = computedClass(c.id), idx = subjectsOf(c.id).indexOf(sel), filled = rows.filter(r => r.marks[idx] !== null).length;
