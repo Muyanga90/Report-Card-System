@@ -1407,7 +1407,7 @@ PAGE_AFTER.results = el => { setTimeout(() => liveMarkCells(), 0);
   const clrL = $('#clrL', el); if (clrL) clrL.onclick = () => deleteClassList(c.id);
   const bulk = $('#bulkL', el); if (bulk) bulk.onclick = () => modal({ title: 'Paste learners', wide: true, ok: 'Import', body: `<p class="muted">One learner per line: <b>SURNAME, Forenames, Sex(M/F)</b>, optionally <b>, guardian phone</b>. You can paste straight from Excel (tab separated).</p><textarea id="bulkTxt" style="min-height:220px" placeholder="BANDA, Kisu, M, 0977123456"></textarea>`, onOk: async () => {
     const lines = $('#bulkTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean); let sn = Math.max(0, ...learnersOf(c.id).map(l => l.sn || 0)); const out = [];
-    for (const ln of lines) { const p = ln.split(/\t|,/).map(x => x.trim()); if (!p[0]) continue; const sex = (p[2] || '').toUpperCase().startsWith('F') ? 'F' : 'M'; out.push({ school_id: S.school.id, class_id: c.id, sn: ++sn, surname: p[0].toUpperCase(), forenames: p[1] || '', sex, guardian_phone: p[3] || '', status: 'ACTIVE' }); }
+    for (const ln of lines) { const L1 = learnerFromCells(ln.split(/\t|,/), false); if (!L1) continue; out.push({ school_id: S.school.id, class_id: c.id, sn: ++sn, surname: L1.surname, forenames: L1.forenames, sex: L1.sex, guardian_phone: L1.phone, status: 'ACTIVE' }); }
     if (!out.length) { toast('Nothing to import', true); return false; }
     await DB.insert('learners', out); S.learners = await DB.select('learners', { school_id: S.school.id }); toast(out.length + ' learners added'); route();
   } });
@@ -2055,15 +2055,28 @@ async function fileToRows(f) {
     return rows; }
   throw new Error('Unsupported file. Use .xlsx, .xls, .csv, .docx or .pdf (for old .doc files, save as .docx first).');
 }
+/* One learner from a row of cells. Handles 1, 2, 3 or more names: the first name is the surname, everything else is forenames.
+   The sex (M/F/Male/Female) and phone cells are found wherever they are in the row. */
+const isFemale = x => /^(f|female|girl)/i.test(String(x || '').trim());
+function learnerFromCells(cells, strict) {
+  let a = cells.map(x => String(x ?? '').trim()).filter(Boolean);
+  if (/^\d+\.?$/.test(a[0] || '') && a.length > 1) a = a.slice(1);
+  let sex = '', phone = ''; const rest = [];
+  a.forEach((x, i) => { if (!sex && i > 0 && /^(m|f|male|female|boy|girl)$/i.test(x)) sex = x; else if (!phone && i > 0 && /^\+?[\d\s()-]{7,}$/.test(x)) phone = x; else rest.push(x); });
+  let sur, fore;
+  if (rest.length === 1) { const t = rest[0].split(/\s+/); if (!sex && t.length > 1 && /^[MF]$/i.test(t[t.length - 1])) sex = t.pop(); if (strict && (!sex || t.length < 2)) return null; sur = t.shift(); fore = t.join(' '); }
+  else { sur = rest[0]; fore = rest.slice(1).join(' '); }
+  sur = (sur || '').trim(); if (!sur || /\d/.test(sur) || /^(sn|no|name|surname)$/i.test(sur)) return null;
+  return { surname: sur.toUpperCase(), forenames: (fore || '').trim(), sex: isFemale(sex) ? 'F' : 'M', phone };
+}
 function rowsToLearners(rows) {
   rows = rows.map(r => r.map(x => String(x ?? '').trim())).filter(r => r.some(Boolean)); let map = null;
   const hi = rows.findIndex(r => r.some(x => /surname|last ?name/i.test(x)));
-  if (hi >= 0 && hi < 6) { const h = rows[hi].map(x => x.toLowerCase()), f = re => h.findIndex(x => re.test(x)); map = { s: f(/surname|last ?name/), f: f(/fore|first|other/), x: f(/sex|gender/), p: f(/phone|mobile|contact|guardian/) }; rows = rows.slice(hi + 1); }
+  if (hi >= 0 && hi < 6) { const h = rows[hi].map(x => x.toLowerCase()), f = re => h.findIndex(x => re.test(x)); map = { s: f(/surname|last ?name/), f: f(/fore|first|other/), x: f(/sex|gender/), p: f(/phone|mobile|contact|guardian/), fs: h.map((x, i) => /fore|first|middle|other|second|given/.test(x) && !/surname|last ?name/.test(x) ? i : -1).filter(i => i >= 0) }; rows = rows.slice(hi + 1); }
   const out = [];
   rows.forEach(r => { let s, f, x, p;
-    if (map) { s = r[map.s]; f = map.f >= 0 ? r[map.f] : ''; x = map.x >= 0 ? r[map.x] : ''; p = map.p >= 0 ? r[map.p] : ''; }
-    else { let a = r.filter(Boolean); if (/^\d+\.?$/.test(a[0] || '') && a.length > 1) a = a.slice(1);
-      if (a.length === 1) { const t = a[0].split(/\s+/); if (t.length < 3 || !/^[MF]$/i.test(t[t.length - 1])) return; x = t.pop(); s = t.shift(); f = t.join(' '); } else[s, f, x, p] = a; }
+    if (map) { s = r[map.s]; f = (map.fs.length ? map.fs : map.f >= 0 ? [map.f] : []).map(i => r[i]).filter(Boolean).join(' '); x = map.x >= 0 ? r[map.x] : ''; p = map.p >= 0 ? r[map.p] : ''; }
+    else { const L = learnerFromCells(r, true); if (!L) return; out.push({ surname: L.surname, forenames: L.forenames, sex: L.sex, phone: L.phone }); return; }
     s = (s || '').trim(); if (!s || /\d/.test(s) || /^(sn|no|name|surname)$/i.test(s)) return;
     out.push({ surname: s.toUpperCase(), forenames: (f || '').trim(), sex: /^f/i.test(x || '') ? 'F' : 'M', phone: (p || '').trim() }); });
   return out;
@@ -2076,12 +2089,12 @@ function openClassUpload() {
   <div class="field"><label>File</label><input type="file" id="upFile" accept=".xlsx,.xls,.csv,.docx,.pdf"></div>
   <div class="field"><label>Learners found <b id="upCount"></b> – SURNAME, Forenames, Sex, phone (editable)</label><textarea id="upTxt" style="min-height:200px"></textarea></div>`,
     onOk: async () => {
-      const L = $('#upTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => ln.split(/\t|,/).map(x => x.trim())).filter(p => p[0]); if (!L.length) { toast('No learners to import. Choose a file first.', true); return false; }
+      const L = $('#upTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => learnerFromCells(ln.split(/\t|,/), false)).filter(Boolean); if (!L.length) { toast('No learners to import. Choose a file first.', true); return false; }
       let cid = $('#upCls').value, label;
       if (!cid) { const nm = $('#upName').value.trim(); if (!nm) { toast('Choose a class, or type a name for the new class', true); return false; } const [c] = await DB.insert('classes', { school_id: S.school.id, form: +$('#upForm').value, name: nm, class_teacher_id: null, status: 'ACTIVE' }); cid = c.id; label = classLabel(c); }
       else label = classLabel(S.classes.find(c => c.id === cid));
       let sn = Math.max(0, ...S.learners.filter(l => l.class_id === cid).map(l => l.sn || 0));
-      await DB.insert('learners', L.map(p => ({ school_id: S.school.id, class_id: cid, sn: ++sn, surname: p[0].toUpperCase(), forenames: p[1] || '', sex: /^f/i.test(p[2] || '') ? 'F' : 'M', guardian_phone: p[3] || '', status: 'ACTIVE' })));
+      await DB.insert('learners', L.map(p => ({ school_id: S.school.id, class_id: cid, sn: ++sn, surname: p.surname, forenames: p.forenames, sex: p.sex, guardian_phone: p.phone, status: 'ACTIVE' })));
       await DB.audit('class.upload', `${L.length} learners → ${label}`);
       S.classes = await DB.select('classes', { school_id: S.school.id }, 'form'); S.learners = await DB.select('learners', { school_id: S.school.id }); S.ctx.classId = cid; saveCtx(); await loadResults(); toast(`${L.length} learners added to ${label}`); route();
     } });
