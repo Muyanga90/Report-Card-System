@@ -694,9 +694,9 @@ const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b)
 const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => nameOrder(fullName(a), fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
 const nameOrder = new Intl.Collator().compare;
 const subjectList = () => (S.school && S.school.subject_list) || [];
-const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
+const listed = n => !subjectList().length || subjectList().map(x => String(x || '').trim().toUpperCase()).includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
-const openSubjects = () => S.subjects.filter(s => !s.teacher_id && subjectList().includes(s.name) && S.classes.some(c => c.id === s.class_id));
+const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
 const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
 document.addEventListener('click', e => {
   if (!e.target.closest('#claimBtn')) return;
@@ -990,6 +990,7 @@ const PAGES = [
   { k: 'overview', t: 'Schools Overview', i: 'map', r: ['super_admin', 'ministry_admin', 'district_admin'] },
   { k: 'subscription', t: 'Subscription', i: 'card', r: ['super_admin', 'school_admin'] },
   { k: 'media', t: 'Pictures & Logo', i: 'image', r: ['super_admin'] },
+  { k: 'myschool', t: 'My School', i: 'school', r: ['school_admin'] },
   { k: 'admin', t: 'Admin Desk', i: 'gear', r: ['super_admin', 'school_admin'] }
 ];
 function renderShell() {
@@ -1013,8 +1014,8 @@ async function route() {
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
   const el = $('#page');
   if (pg.k === 'overview') { el.innerHTML = '<p class="muted">Loading…</p>'; await guard(async () => { el.innerHTML = await PAGE_FN.overview(); PAGE_AFTER.overview(el); $('#main').scrollTop = 0; }); applyMedia(); return; }
-  if (!S.school && !['admin'].includes(pg.k)) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
-  if (!(await schoolSubOK()) && pg.k !== 'subscription') { if (role() === 'school_admin') { location.hash = '#/subscription'; return; } el.innerHTML = '<div class="card"><h2>Subscription inactive</h2><p>Your school\'s subscription is not active. Please ask your school administrator to renew it.</p></div>'; return; }
+  if (!S.school && !(pg.k === 'myschool') && !(isSuper() && pg.k === 'admin')) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : role() === 'school_admin' ? 'You have no school yet. Open <a href="#/myschool">My School</a> to add your school.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
+  if (pg.k !== 'myschool' && !(await schoolSubOK()) && pg.k !== 'subscription') { if (role() === 'school_admin') { location.hash = '#/subscription'; return; } el.innerHTML = '<div class="card"><h2>Subscription inactive</h2><p>Your school\'s subscription is not active. Please ask your school administrator to renew it.</p></div>'; return; }
   el.innerHTML = '<p class="muted">Loading…</p>';
   await guard(async () => { el.innerHTML = await PAGE_FN[pg.k](); if (PAGE_AFTER[pg.k]) PAGE_AFTER[pg.k](el); $('#main').scrollTop = 0; }); applyMedia();
 }
@@ -1295,7 +1296,7 @@ PAGE_FN.panel = async () => {
   const subBanner = await subBannerHTML();
   let ass = 0, pass = 0; S.classes.forEach(cl => computedClass(cl.id, S.allResults).forEach(r => { if (r.sat > 0) { ass++; if (r.achieved) pass++; } }));
   const active = S.learners.filter(l => l.status !== 'TRANSFERRED').length;
-  const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators' }[p.k] || ''}</span></a>`).join('');
+  const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators', myschool: 'Add or delete your school' }[p.k] || ''}</span></a>`).join('');
   CP.D = cpCollect(); const D = CP.D, _fm = await getMedia(); CP.flag = _fm.flag || {}; const flagOn = CP.flag.on !== false, sup = isSuper();
   return pageHead('Control Panel', 'Classes, learners, staff and every tool of the system in one place.') + subBanner + `<div id="cpArea" class="cp-area">${sup ? cpFlagToolbar(flagOn) : ''}<div class="hero cp-hero" id="cpTop"><small>REPUBLIC OF ZAMBIA</small><h1>MINISTRY OF EDUCATION</h1><div style="margin-top:6px;letter-spacing:.14em">TERMLY REPORT FORM SYSTEM</div><div class="flag-slot"></div></div>
   <div class="kpis cp-kpis" id="cpKpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${active}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.filter(p => p.active).length}</b><span>Staff accounts</span></div>
@@ -1854,6 +1855,7 @@ function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) 
 /* --- My Marks: a teacher enters results for one of their own class-subjects --- */
 PAGE_FN.mymarks = async () => {
   await loadLocks();
+  try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = cl; S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
   const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
   if (!mine.length) return head + `<div class="card"><h2>Choose your subject</h2><p>Select a subject below before you can enter marks.</p></div>` + claimCard();
@@ -2370,9 +2372,9 @@ const ADMIN_TAB = {
     return `<div class="kpis"><div class="kpi"><b>${S.schools.length}</b><span>Schools</span></div><div class="kpi"><b>${adminUsers.length}</b><span>User accounts</span></div><div class="kpi"><b>${adminUsers.filter(u => !u.active).length}</b><span>Waiting approval</span></div><div class="kpi"><b>${cs}</b><span>Classes (${esc(S.school ? S.school.name : '')})</span></div><div class="kpi"><b>${ls}</b><span>Learners</span></div></div>
     <div class="card"><h2>Set-up checklist</h2>${steps.map(([ok, t, tab]) => `<div class="row" style="margin:6px 0"><span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Done' : 'To do'}</span> ${esc(t)} ${tab && !ok ? `<button class="btn ghost sm" data-tab="${tab}">Go</button>` : ''}</div>`).join('')}</div>`;
   },
-  schools: async () => `<div class="card"><div class="row" style="margin-bottom:8px"><button class="btn gold" id="addS" hidden>+ Add school</button><button class="btn ghost" hidden id="impS">Import schools (paste list)</button></div><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>EMIS CODE</th><th>PROVINCE</th><th>DISTRICT</th><th>HEAD TEACHER</th><th>STATUS</th><th></th></tr></thead><tbody>
+  schools: async () => `<div class="card"><div class="row" style="margin-bottom:8px"><button class="btn gold" id="addS">+ Add school</button><button class="btn ghost" id="impS">Import schools (paste list)</button><span class="muted">Only the Ministry administrator can add or delete schools.</span></div><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>EMIS CODE</th><th>PROVINCE</th><th>DISTRICT</th><th>HEAD TEACHER</th><th>STATUS</th><th></th></tr></thead><tbody>
     ${S.schools.map(s => `<tr class="${S.school && s.id === S.school.id ? 'on-class' : ''}"><td><b>${esc(s.name)}</b></td><td>${esc(s.code)}</td><td>${esc(s.province)}</td><td>${esc(s.district)}</td><td>${esc(s.head_teacher)}</td><td><span class="pill ${s.active ? 'ok' : 'mute'}">${s.active ? 'Active' : 'Inactive'}</span></td>
-    <td><button class="btn ghost sm" data-open="${s.id}">Open</button> <button class="btn ghost sm" data-fa="${s.id}">Free access</button> <button class="btn ghost sm" data-es="${s.id}">Edit</button> <button class="btn ghost sm" data-ds="${s.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No schools yet. Add the first one.</td></tr>'}</tbody></table></div></div>`,
+    <td><button class="btn ghost sm" data-open="${s.id}">Open</button> <button class="btn ghost sm" data-fa="${s.id}">Free access</button> <button class="btn ghost sm" data-es="${s.id}">Edit</button> <button class="btn danger sm" data-ds="${s.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No schools yet. Add the first one.</td></tr>'}</tbody></table></div></div>`,
   free: async () => {
     await loadFree(); const sch = id => S.schools.find(x => x.id === id) || {}, given = new Set(FREE.map(f => f.user_id));
     const waiting = adminUsers.filter(u => u.role !== 'super_admin' && !given.has(u.id) && !u.active);
@@ -2453,6 +2455,32 @@ PAGE_AFTER.admin = el => {
   };
   const bind = (id, k) => { const x = $('#' + id, el); if (x) x.oninput = x.onchange = () => { ADMIN_F[k] = x.value; if (id === 'uq') { clearTimeout(bind.t); bind.t = setTimeout(() => route().then(() => { const q = $('#uq'); q && (q.focus(), q.setSelectionRange(q.value.length, q.value.length)); }), 250); } else route(); }; };
   bind('uq', 'q'); bind('ur', 'role'); bind('us', 'school'); bind('ust', 'status');
+};
+
+/* ============ MY SCHOOL: the head teacher adds or deletes their own school ============
+   Live mode needs supabase-head-school.sql run once in Supabase (functions head_add_school and head_delete_school). */
+PAGE_FN.myschool = async () => {
+  const s = S.school;
+  return pageHead('My School', 'Add your school, or delete it if it was created by mistake.') + (s ? `<div class="card"><h2>${esc(s.name)}</h2>
+    <p class="muted">${esc([s.code, s.district, s.province].filter(Boolean).join(' · ')) || 'No more details saved.'}</p>
+    <div class="kpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${S.learners.length}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.length}</b><span>Staff accounts</span></div></div>
+    <div class="row mt"><button class="btn danger" id="msDel">Delete my school</button></div>
+    <p class="muted" style="margin-bottom:0">Deleting removes the school with all its classes, learners and results for good. Teachers stay registered but are no longer linked to a school. To add a different school, delete this one first.</p></div>`
+  : `<div class="card"><h2>You have no school yet</h2><p>Add your school to start using the system.</p><div class="row"><button class="btn gold" id="msAdd">+ Add my school</button></div></div>`);
+};
+PAGE_AFTER.myschool = el => {
+  const relink = async sid => { S.profile.school_id = sid; await loadSchools(); S.school = S.schools.find(x => x.id === sid) || null; S.classes = []; S.subjects = []; S.learners = []; S.staff = []; S.results = new Map(); if (S.school) await loadSchoolData(); renderShell(); route(); };
+  const a = $('#msAdd', el); if (a) a.onclick = () => modal({ title: 'Add my school', wide: true, body: schoolForm({ head_teacher: S.profile.full_name }), onOk: async m => {
+    const f = formData(m); if (!f.name) { toast('School name is required', true); return false; }
+    const pl = schoolPayload(f); let id;
+    if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; }
+    else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; }
+    await DB.audit('school.add', f.name); toast('School added'); await relink(id); } });
+  const d = $('#msDel', el); if (d) d.onclick = () => { const sc = S.school; modal({ title: 'Delete my school', ok: 'Delete forever', body: `<p><b>This permanently deletes ${esc(sc.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, onOk: async () => {
+    if ($('#delName').value.trim() !== sc.name) { toast('Name does not match', true); return false; }
+    if (LIVE) { const { error } = await sb.rpc('head_delete_school'); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); }
+    else { await DB.update('profiles', S.profile.id, { school_id: null }); demo.profiles.forEach(p => { if (p.school_id === sc.id) p.school_id = null; }); await DB.remove('schools', sc.id); }
+    lsSet('lme_school', null); toast('School deleted'); await relink(null); } }); };
 };
 
 /* ============ PUBLIC LANDING PAGE, MAIN MENU & TRANSFER REQUEST (no login) ============
