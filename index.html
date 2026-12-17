@@ -2554,15 +2554,28 @@ function renderParentPortal() {
   <button class="btn gold" id="pgo" style="width:100%">View result slip</button><p id="pmsg" class="center muted"></p><p class="center" style="margin:0"><a href="#" id="pback">&larr; Back to main menu</a></p></div><div id="pout"></div></div></div>`;
   $('#pback').onclick = e => { e.preventDefault(); if (S.profile) { location.hash = ''; enterApp(S.profile); } else location.hash = '#/menu'; };
   $('#pgo').onclick = () => guard(async () => {
-    const code = $('#pc').value.trim(), [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
+    const code = $('#pc').value.trim(); let [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
     { const lk = secLocked(); if (lk) { $('#pmsg').textContent = `Too many wrong codes. Try again in ${lk} minute(s).`; return; } }
-    $('#pmsg').textContent = 'Checking…'; const d = await DB.parentLookup(code, term, year);
+    $('#pmsg').textContent = 'Checking…'; let d = await DB.parentLookup(code, term, year);
     if (!d) { secFail('parent portal', 'access-code'); $('#pmsg').innerHTML = '<span class="res-bad">INVALID CODE – please check it and try again</span>'; $('#pout').innerHTML = ''; return; }
-    $('#pmsg').innerHTML = '<span class="res-ok">Code accepted</span>';
     { const nn = await loadNotice(d.school.name); lsSet('lme_parent_school', d.school.name); parentBoard(d.school.name); if (nn && !nn.open && +nn.term === term && +nn.year === year) { $('#pout').innerHTML = noticeCard(nn); $('#pmsg').innerHTML = ''; return; } }
-    const sc = (d.scale || []).map(g => ({ ...g, grade: +g.grade, min_mark: +g.min_mark })), form = +d.class.form;
-    const rows = computeClass((d.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null ? null : Number(m))) })), form, sc.length ? sc : DEFAULT_SCALE);
-    const me = rows.find(r => r.id === d.learner.id); if (!me || !me.marks.some(m => m !== null)) { $('#pmsg').textContent = `No results found for Term ${term}, ${year}`; $('#pout').innerHTML = ''; return; }
+    const calc = x => { const s = (x.scale || []).map(g => ({ ...g, grade: +g.grade, min_mark: +g.min_mark })), f = +x.class.form;
+      const rs = computeClass((x.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null || m === undefined || m === '' ? null : Number(m))) })), f, s.length ? s : DEFAULT_SCALE);
+      return { sc: s, form: f, rows: rs, me: rs.find(r => String(r.id) === String(x.learner.id)) }; };
+    const has = c => !!(c.me && c.me.marks.some(m => m !== null && m !== undefined));
+    let c = calc(d), note = '';
+    if (!has(c)) {
+      /* The code is correct but this term has no marks. Look in the other terms before saying anything. */
+      const T0 = term, Y0 = year, who = fullName(d.learner);
+      $('#pmsg').textContent = 'Looking for your child\u2019s latest results\u2026';
+      const others = [...$('#pper').options].map(o => o.value.split('|').map(Number)).filter(([t, y]) => !(t === T0 && y === Y0));
+      const found = (await Promise.all(others.map(async ([t, y]) => { try { const x = await DB.parentLookup(code, t, y); if (!x) return null; const cx = calc(x); return has(cx) ? { x, cx, t, y } : null; } catch { return null; } }))).filter(Boolean);
+      if (!found.length) { $('#pmsg').innerHTML = `<span style="color:#8a6100;font-weight:600">${esc(who)}: no results have been entered yet for Term ${T0}, ${Y0}. Please check again later or ask the school.</span>`; $('#pout').innerHTML = ''; return; }
+      d = found[0].x; c = found[0].cx; term = found[0].t; year = found[0].y; $('#pper').value = `${term}|${year}`;
+      note = `Term ${T0}, ${Y0} results are not available yet. Showing the latest available results: Term ${term}, ${year}.`;
+    }
+    $('#pmsg').innerHTML = note ? `<span style="color:#8a6100;font-weight:600">${esc(note)}</span>` : '<span class="res-ok">Code accepted</span>';
+    const { sc, form, rows, me } = c;
     const stamp = await loadStamp(d.school.name);
     const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher });
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
