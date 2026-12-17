@@ -691,7 +691,20 @@ const can = k => { if (isSuper()) return true; if (role() !== 'school_admin') re
 const scaleArr = () => (S.scale.length ? S.scale.map(s => ({ ...s, grade: +s.grade, min_mark: +s.min_mark })).sort((a, b) => a.grade - b.grade) : DEFAULT_SCALE);
 const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
 const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
-const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => (a.sn ?? 1e9) - (b.sn ?? 1e9) || fullName(a).localeCompare(fullName(b)));
+const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => fullName(a).localeCompare(fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
+const subjectList = () => (S.school && S.school.subject_list) || [];
+const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+const openSubjects = () => S.subjects.filter(s => !s.teacher_id && subjectList().includes(s.name) && S.classes.some(c => c.id === s.class_id));
+const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
+document.addEventListener('click', e => {
+  if (!e.target.closest('#claimBtn')) return;
+  guard(async () => {
+    const id = $('#claimSel').value;
+    if (LIVE) { const { error } = await sb.rpc('claim_subject', { p_id: id }); if (error) throw error; }
+    else await DB.update('class_subjects', id, { teacher_id: S.profile.id });
+    await loadSchoolData(); toast('Subject added'); route();
+  });
+});
 const staffName = id => { const p = S.staff.find(x => x.id === id); return p ? p.full_name : ''; };
 const classLabel = c => c ? `Form ${c.form} ${c.name}` : '';
 const classTermOf = (cid, term, year) => S.classTerms.find(x => x.class_id === cid && +x.term === +term && +x.year === +year) || {};
@@ -1304,7 +1317,7 @@ const resultsEnd = async () => {
   <td class="n" data-c="sat">${r.sat}</td><td class="n" data-c="passed">${r.passed}</td><td class="n" data-c="total">${r.total}</td>${f3 ? `<td class="n" data-c="points"><b>${ptsShow(r.points)}</b></td>` : ''}<td class="n" data-c="pos"><b>${r.position}</b></td><td data-c="res">${resCell(r)}</td>
   <td class="noprint">${ed ? `<button class="btn ghost sm" data-edit="${r.id}">Edit</button>` : ''}</td></tr>`).join('');
   return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))}</b><span class="muted">Boys: ${rows.filter(r => r.sex === 'M').length} · Girls: ${rows.filter(r => r.sex === 'F').length} · Class size: ${rows.length}</span><div class="sp" style="flex:1"></div>
-  ${ed ? '<button class="btn gold" id="addL">+ Add learner</button><button class="btn ghost" id="bulkL">Paste learners</button><button class="btn ghost" data-upload="1">Upload class list</button>' : ''}<span id="saveState" class="muted"></span></div>
+  ${ed ? '<button class="btn gold" id="addL">+ Add learner</button><button class="btn ghost" id="bulkL">Paste learners</button><button class="btn ghost" data-upload="1">Upload class list</button>' : ''}${can('manage_learners') ? '<button class="btn ghost" id="clrL">Delete class list</button>' : ''}<span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}<th class="n">SAT</th><th class="n">PASSED</th><th class="n">TOTAL</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>RESULT</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 9}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div>
   <p class="muted" style="margin-bottom:0">${f3 ? 'Forms 3-5: POINTS = English grade + best 5 other subject grades (lower is better). ' : 'Forms 1-2: TOTAL = best 6 subjects. '}Pass = at least 6 subjects at grade 1-4${f3 ? ' with no fail among the counted subjects' : ''}.</p></div>`;
 };
@@ -1383,6 +1396,7 @@ PAGE_AFTER.results = el => { setTimeout(() => liveMarkCells(), 0);
     const d = formData(m); if (!d.surname) { toast('Surname is required', true); return false; }
     await DB.insert('learners', { ...d, sn: d.sn ? +d.sn : null, school_id: S.school.id, class_id: c.id, status: 'ACTIVE' }); S.learners = await DB.select('learners', { school_id: S.school.id }); route();
   } });
+  const clrL = $('#clrL', el); if (clrL) clrL.onclick = () => deleteClassList(c.id);
   const bulk = $('#bulkL', el); if (bulk) bulk.onclick = () => modal({ title: 'Paste learners', wide: true, ok: 'Import', body: `<p class="muted">One learner per line: <b>SURNAME, Forenames, Sex(M/F)</b>, optionally <b>, guardian phone</b>. You can paste straight from Excel (tab separated).</p><textarea id="bulkTxt" style="min-height:220px" placeholder="BANDA, Kisu, M, 0977123456"></textarea>`, onOk: async () => {
     const lines = $('#bulkTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean); let sn = Math.max(0, ...learnersOf(c.id).map(l => l.sn || 0)); const out = [];
     for (const ln of lines) { const p = ln.split(/\t|,/).map(x => x.trim()); if (!p[0]) continue; const sex = (p[2] || '').toUpperCase().startsWith('F') ? 'F' : 'M'; out.push({ school_id: S.school.id, class_id: c.id, sn: ++sn, surname: p[0].toUpperCase(), forenames: p[1] || '', sex, guardian_phone: p[3] || '', status: 'ACTIVE' }); }
@@ -1530,7 +1544,7 @@ const classForm = (c = {}) => `<div class="grid2"><div class="field"><label>Form
   <div class="field"><label>Class teacher</label><select name="class_teacher_id">${teacherOpts(c.class_teacher_id)}</select></div><div class="field"><label>Status</label><select name="status">${optList([['ACTIVE', 'Active'], ['SAVED', 'Saved'], ['ARCHIVED', 'Archived']], c.status || 'ACTIVE')}</select></div></div>`;
 PAGE_FN.classes = async () => {
   const rows = S.classes.map((c, i) => `<tr class="${c.id === S.ctx.classId ? 'on-class' : ''}" data-cls="${c.id}" style="cursor:pointer"><td class="n">${i + 1}</td><td>${esc(classLabel(c))}</td><td class="n">${c.form}</td><td>${esc(c.name)}</td><td>${esc(staffName(c.class_teacher_id))}</td><td class="n">${learnersOf(c.id).length}</td><td><span class="pill ${c.id === S.ctx.classId ? 'ok' : 'mute'}">${c.id === S.ctx.classId ? 'ON SCREEN' : esc(c.status)}</span></td>
-  <td class="noprint">${can('manage_classes') ? `<button class="btn ghost sm" data-ecls="${c.id}">Edit</button> <button class="btn ghost sm" data-dcls="${c.id}">Delete</button>` : ''}${can('manage_learners') ? ` <button class="btn ghost sm" data-lcls="${c.id}">Clear list</button>` : ''}</td></tr>`).join('');
+  <td class="noprint">${can('manage_classes') ? `<button class="btn ghost sm" data-ecls="${c.id}">Edit</button> <button class="btn ghost sm" data-dcls="${c.id}">Delete</button>` : ''}${can('manage_learners') ? ` <button class="btn ghost sm" data-lcls="${c.id}">Delete class list</button>` : ''}</td></tr>`).join('');
   return pageHead('Classes', 'All classes in this school. Click a line to put that class on screen.', can('manage_classes') ? '<button class="btn gold" id="addC">+ Add class</button>' + (can('manage_learners') ? '<button class="btn ghost" data-upload="1">Upload class list</button>' : '') : '') + `<div class="card"><div class="tw"><table><thead><tr><th class="n">No.</th><th>CLASS</th><th class="n">FORM</th><th>CLASS NAME</th><th>CLASS TEACHER</th><th class="n">LEARNERS</th><th>STATUS</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted center">No classes yet.</td></tr>'}</tbody></table></div></div>`;
 };
 PAGE_AFTER.classes = el => {
@@ -1538,13 +1552,26 @@ PAGE_AFTER.classes = el => {
   const a = $('#addC', el); if (a) a.onclick = () => modal({ title: 'Add class', body: classForm(), onOk: async m => { const d = formData(m); if (!d.name) { toast('Class name is required', true); return false; } await DB.insert('classes', { ...d, form: +d.form, class_teacher_id: d.class_teacher_id || null, school_id: S.school.id }); await reload(); } });
   el.addEventListener('click', async e => {
     const clr = e.target.closest('[data-lcls]'), ed = e.target.closest('[data-ecls]'), del = e.target.closest('[data-dcls]'), row = e.target.closest('[data-cls]');
-    if (clr) { const c = S.classes.find(x => x.id === clr.dataset.lcls), L = learnersOf(c.id); if (!can('manage_learners')) return toast('Only school administrators can do this', true); if (!L.length) return toast('This class list is already empty', true);
-      if (await confirmBox(`Delete the whole class list of ${classLabel(c)}? All ${L.length} learner(s) and their marks will be removed. The class stays. This cannot be undone.`, 'Delete class list')) guard(async () => { for (const l of L) await DB.remove('learners', l.id); await DB.audit('class.clear_list', `${classLabel(c)}: ${L.length} learners`); S.learners = await DB.select('learners', { school_id: S.school.id }); await loadResults(); toast('Class list deleted'); route(); }); return; }
+    if (clr) return deleteClassList(clr.dataset.lcls);
     if (ed) { const c = S.classes.find(x => x.id === ed.dataset.ecls); return modal({ title: 'Edit class', body: classForm(c), onOk: async m => { const d = formData(m); await DB.update('classes', c.id, { ...d, form: +d.form, class_teacher_id: d.class_teacher_id || null }); await reload(); } }); }
     if (del) { const c = S.classes.find(x => x.id === del.dataset.dcls); if (await confirmBox(`Delete ${classLabel(c)} with all its learners and marks?`, 'Delete class')) guard(async () => { await DB.remove('classes', c.id); await loadSchoolData(); route(); }); return; }
     if (row) { S.ctx.classId = row.dataset.cls; saveCtx(); await loadResults(); route(); }
   });
 };
+
+async function deleteClassList(cid) {
+  const c = S.classes.find(x => x.id === cid), L = learnersOf(cid);
+  if (!can('manage_learners')) return toast('Only school administrators can do this', true);
+  if (!L.length) return toast('This class list is already empty', true);
+  if (!await confirmBox(`Delete the whole class list of ${classLabel(c)}? All ${L.length} learner(s) and their marks will be removed. The class stays. This cannot be undone.`, 'Delete class list')) return;
+  guard(async () => {
+    const ids = L.map(l => l.id);
+    if (LIVE) { const { error } = await sb.from('learners').delete().in('id', ids); if (error) throw error; }
+    else for (const id of ids) await DB.remove('learners', id);
+    await DB.audit('class.clear_list', `${classLabel(c)}: ${L.length} learners`);
+    S.learners = await DB.select('learners', { school_id: S.school.id }); await loadResults(); toast('Class list deleted'); route();
+  });
+}
 
 /* ============ STAFF & SUBJECTS ============ */
 PAGE_FN.staff = async () => {
@@ -1558,10 +1585,18 @@ PAGE_FN.staff = async () => {
   <div class="card"><div class="grid2"><div class="field"><label>HEAD TEACHER</label><input class="in-y" id="headT" value="${esc(S.school.head_teacher)}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>CLASS TEACHER (${esc(classLabel(c))})</label><select class="in-y" id="ctSel" ${can('edit_subjects') ? '' : 'disabled'}>${teacherOpts(c.class_teacher_id)}</select></div>
   <div class="field"><label>PASS MARK (subject statistics)</label><input class="in-y" type="number" id="passMark" value="${S.school.pass_mark}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>MINIMUM PASS RATE (%)</label><input class="in-y" type="number" id="minRate" value="${Math.round(S.school.min_pass_rate * 100)}" ${can('edit_subjects') ? '' : 'disabled'}></div></div>
   <h2>B. Subjects, their teachers and class performance</h2><div class="tw"><table class="green"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th class="n">MARKS ENTERED</th><th class="n">CLASS AVERAGE</th><th class="n">PASS RATE</th><th>STATUS</th></tr></thead><tbody>
-  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n">${i + 1}</td><td><input class="in-b" data-sn="${i + 1}" value="${esc(s.name)}" ${adm ? '' : 'disabled'} placeholder="Subject"></td><td><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td>${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n">${st ? st.a.sat : ''}</td><td class="n">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n">${st ? pct(st.a.pass) : ''}</td><td>${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n">${i + 1}</td><td><select class="in-b" data-sn="${i + 1}" ${adm ? '' : 'disabled'}>${subjectOpts(s.name)}</select></td><td><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td>${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n">${st ? st.a.sat : ''}</td><td class="n">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n">${st ? pct(st.a.pass) : ''}</td><td>${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
   <div class="row mt"><span class="pill ${ok === tot && tot ? 'ok' : 'warn'}">${tot ? (ok === tot ? 'ALL SUBJECTS PAIRED' : 'CHECK PAIRING') : 'NO SUBJECTS YET'}</span><div style="flex:1"></div>${adm ? '<button class="btn gold" id="saveSubs">Save staff &amp; subjects</button><button class="btn ghost" id="copySubs">Copy to other classes…</button>' : ''}</div></div></div>`;
 };
 PAGE_AFTER.staff = el => {
+  if (can('edit_subjects')) {
+    el.insertAdjacentHTML('beforeend', `<div class="card noprint"><h2>School subject list</h2><p class="muted">Added by the head teacher or administrator. One subject per line. Only these subjects can be chosen for a class.</p><textarea id="subList" style="min-height:180px">${esc(subjectList().join('\n'))}</textarea><button class="btn gold" id="saveList">Save subject list</button></div>`);
+    $('#saveList', el).onclick = () => guard(async () => {
+      const list = [...new Set($('#subList', el).value.split('\n').map(x => x.trim().toUpperCase()).filter(Boolean))];
+      await DB.update('schools', S.school.id, { subject_list: list });
+      S.school.subject_list = list; toast('Subject list saved'); route();
+    });
+  }
   const c = curClass(); if (!c) return;
   const sv = $('#saveSubs', el); if (!sv) return;
   const collect = () => [...Array(9)].map((_, i) => ({ position: i + 1, name: ($(`[data-sn="${i + 1}"]`, el).value || '').trim(), teacher_id: $(`[data-st="${i + 1}"]`, el).value || null }));
@@ -1571,6 +1606,8 @@ PAGE_AFTER.staff = el => {
       if (!s.name) { if (ex) await DB.remove('class_subjects', ex.id); } else await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: s.position, name: s.name, teacher_id: s.teacher_id }, 'class_id,position'); }
   };
   sv.onclick = () => guard(async () => {
+    const names = collect().map(x => x.name).filter(Boolean);
+    if (new Set(names).size < names.length) return toast('The same subject is selected twice', true);
     if (can('edit_subjects')) { await DB.update('schools', S.school.id, { head_teacher: $('#headT').value.trim(), pass_mark: +$('#passMark').value || 40, min_pass_rate: (+$('#minRate').value || 50) / 100 }); await DB.update('classes', c.id, { class_teacher_id: $('#ctSel').value || null }); }
     await writeSubs(c.id, collect());
     await loadSchools(); S.school = S.schools.find(s => s.id === S.school.id); await loadSchoolData(); toast('Saved'); route();
@@ -1814,7 +1851,7 @@ PAGE_FN.mymarks = async () => {
   await loadLocks();
   const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && S.classes.some(c => c.id === s.class_id));
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
-  if (!mine.length) return head + `<div class="card"><h2>No subjects assigned to you</h2><p>Ask your administrator to assign you to a subject in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
+  if (!mine.length) return head + `<div class="card"><h2>No subjects assigned to you</h2><p>Ask your administrator to assign you to a subject in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>` + claimCard();
   const sel = mine.find(s => s.id === lsGet('lme_mysub', null)) || mine.find(s => s.class_id === S.ctx.classId) || mine[0]; S._mySel = sel;
   if (S.ctx.classId !== sel.class_id) { S.ctx.classId = sel.class_id; saveCtx(); await loadResults(); }
   const c = curClass(), sc = scaleArr(), locked = isLocked(sel.id) && !isAdmin(), rows = computedClass(c.id), idx = subjectsOf(c.id).indexOf(sel), filled = rows.filter(r => r.marks[idx] !== null).length;
@@ -1825,7 +1862,7 @@ PAGE_FN.mymarks = async () => {
   return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>My class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
   <span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span><span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><div style="flex:1"></div>
   ${locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : '<button class="btn gold" id="mySubmit">Submit marks to administrator</button>'}<span id="saveState" class="muted"></span></div>
-  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th><th class="n">${esc(sel.name)} (0–100 or AB)</th><th>GRADE</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="muted center">No learners in this class yet.</td></tr>'}</tbody></table></div></div>`;
+  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th><th class="n">${esc(sel.name)} (0–100 or AB)</th><th>GRADE</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="muted center">No learners in this class yet.</td></tr>'}</tbody></table></div></div>` + claimCard();
 };
 PAGE_AFTER.mymarks = el => {
   const sel = S._mySel; if (!sel) return; const c = curClass();
@@ -2554,28 +2591,15 @@ function renderParentPortal() {
   <button class="btn gold" id="pgo" style="width:100%">View result slip</button><p id="pmsg" class="center muted"></p><p class="center" style="margin:0"><a href="#" id="pback">&larr; Back to main menu</a></p></div><div id="pout"></div></div></div>`;
   $('#pback').onclick = e => { e.preventDefault(); if (S.profile) { location.hash = ''; enterApp(S.profile); } else location.hash = '#/menu'; };
   $('#pgo').onclick = () => guard(async () => {
-    const code = $('#pc').value.trim(); let [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
+    const code = $('#pc').value.trim(), [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
     { const lk = secLocked(); if (lk) { $('#pmsg').textContent = `Too many wrong codes. Try again in ${lk} minute(s).`; return; } }
-    $('#pmsg').textContent = 'Checking…'; let d = await DB.parentLookup(code, term, year);
+    $('#pmsg').textContent = 'Checking…'; const d = await DB.parentLookup(code, term, year);
     if (!d) { secFail('parent portal', 'access-code'); $('#pmsg').innerHTML = '<span class="res-bad">INVALID CODE – please check it and try again</span>'; $('#pout').innerHTML = ''; return; }
+    $('#pmsg').innerHTML = '<span class="res-ok">Code accepted</span>';
     { const nn = await loadNotice(d.school.name); lsSet('lme_parent_school', d.school.name); parentBoard(d.school.name); if (nn && !nn.open && +nn.term === term && +nn.year === year) { $('#pout').innerHTML = noticeCard(nn); $('#pmsg').innerHTML = ''; return; } }
-    const calc = x => { const s = (x.scale || []).map(g => ({ ...g, grade: +g.grade, min_mark: +g.min_mark })), f = +x.class.form;
-      const rs = computeClass((x.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null || m === undefined || m === '' ? null : Number(m))) })), f, s.length ? s : DEFAULT_SCALE);
-      return { sc: s, form: f, rows: rs, me: rs.find(r => String(r.id) === String(x.learner.id)) }; };
-    const has = c => !!(c.me && c.me.marks.some(m => m !== null && m !== undefined));
-    let c = calc(d), note = '';
-    if (!has(c)) {
-      /* The code is correct but this term has no marks. Look in the other terms before saying anything. */
-      const T0 = term, Y0 = year, who = fullName(d.learner);
-      $('#pmsg').textContent = 'Looking for your child\u2019s latest results\u2026';
-      const others = [...$('#pper').options].map(o => o.value.split('|').map(Number)).filter(([t, y]) => !(t === T0 && y === Y0));
-      const found = (await Promise.all(others.map(async ([t, y]) => { try { const x = await DB.parentLookup(code, t, y); if (!x) return null; const cx = calc(x); return has(cx) ? { x, cx, t, y } : null; } catch { return null; } }))).filter(Boolean);
-      if (!found.length) { $('#pmsg').innerHTML = `<span style="color:#8a6100;font-weight:600">${esc(who)}: no results have been entered yet for Term ${T0}, ${Y0}. Please check again later or ask the school.</span>`; $('#pout').innerHTML = ''; return; }
-      d = found[0].x; c = found[0].cx; term = found[0].t; year = found[0].y; $('#pper').value = `${term}|${year}`;
-      note = `Term ${T0}, ${Y0} results are not available yet. Showing the latest available results: Term ${term}, ${year}.`;
-    }
-    $('#pmsg').innerHTML = note ? `<span style="color:#8a6100;font-weight:600">${esc(note)}</span>` : '<span class="res-ok">Code accepted</span>';
-    const { sc, form, rows, me } = c;
+    const sc = (d.scale || []).map(g => ({ ...g, grade: +g.grade, min_mark: +g.min_mark })), form = +d.class.form;
+    const rows = computeClass((d.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null ? null : Number(m))) })), form, sc.length ? sc : DEFAULT_SCALE);
+    const me = rows.find(r => r.id === d.learner.id); if (!me || !me.marks.some(m => m !== null)) { $('#pmsg').textContent = `No results found for Term ${term}, ${year}`; $('#pout').innerHTML = ''; return; }
     const stamp = await loadStamp(d.school.name);
     const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher });
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
