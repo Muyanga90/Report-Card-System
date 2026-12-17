@@ -669,7 +669,7 @@ const confirmBox = (msg, ok = 'Yes, continue') => new Promise(res => {
   root.onclick = e => { if (e.target === root || e.target.dataset.m === 'x') res(false); prev(e); };
 });
 const formData = el => { const o = {}; $$('[name]', el).forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim(); }); return o; };
-async function guard(fn) { try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } }
+async function guard(fn) { try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); const pm = document.getElementById('pmsg'); if (pm) { pm.textContent = 'Problem: ' + (e.message || String(e)); pm.className = 'center res-bad'; } } }
 function printHTML(html) { const p = $('#printArea'); p.innerHTML = html; applyTexts(p); setTimeout(() => window.print(), 80); }
 
 /* ---------------- STATE ---------------- */
