@@ -691,7 +691,8 @@ const can = k => { if (isSuper()) return true; if (role() !== 'school_admin') re
 const scaleArr = () => (S.scale.length ? S.scale.map(s => ({ ...s, grade: +s.grade, min_mark: +s.min_mark })).sort((a, b) => a.grade - b.grade) : DEFAULT_SCALE);
 const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
 const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
-const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => fullName(a).localeCompare(fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
+const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => nameOrder(fullName(a), fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
+const nameOrder = new Intl.Collator().compare;
 const subjectList = () => (S.school && S.school.subject_list) || [];
 const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
@@ -791,6 +792,7 @@ const DB = {
     const { data, error } = await sb.from(t).insert(rows).select(); if (error) throw error; return data;
   },
   async upsert(t, rows, onConflict) {
+    if (t === 'results') S._allKey = null;
     rows = Array.isArray(rows) ? rows : [rows];
     if (!LIVE) {
       const keys = onConflict.split(','), out = [];
@@ -884,7 +886,7 @@ function authScreen(mode = 'login', msg = '') {
     <hr style="margin:16px 0;border:0;border-top:1px solid var(--line)"><div class="center"><a href="#/menu" class="btn ghost" style="text-decoration:none;display:inline-block">&larr; Back to main menu</a></div></div></div>`; applyMedia();
 }
 async function enterApp(profile) {
-  S.profile = profile; await loadSchools(); _media = null; PERMS = (await getMedia()).perms || {};
+  S.profile = profile; await loadSchools(); _media = null; PERMS = jparse(lastOf(await DB.select('site_images', { kind: 'perms' }).catch(() => []), x => x === 'perms')) || {};
   const pref = lsGet('lme_school', null);
   const first = profile.role === 'super_admin' ? (S.schools.find(s => s.id === pref) || S.schools[0]) : S.schools.find(s => s.id === profile.school_id);
   S.school = first || null;
@@ -1288,7 +1290,9 @@ function cpFoundHTML(D) {
 
 /* ============ HOME ============ */
 PAGE_FN.panel = async () => {
-  const c = curClass(); await loadAllResults(); const subBanner = await subBannerHTML();
+  const c = curClass(), key = [S.school.id, S.ctx.term, S.ctx.year].join('|');
+  if (S._allKey !== key || Date.now() - S._allAt > 60000) { await loadAllResults(); S._allKey = key; S._allAt = Date.now(); }
+  const subBanner = await subBannerHTML();
   let ass = 0, pass = 0; S.classes.forEach(cl => computedClass(cl.id, S.allResults).forEach(r => { if (r.sat > 0) { ass++; if (r.achieved) pass++; } }));
   const active = S.learners.filter(l => l.status !== 'TRANSFERRED').length;
   const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators' }[p.k] || ''}</span></a>`).join('');
