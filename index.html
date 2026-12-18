@@ -2025,8 +2025,8 @@ PAGE_AFTER.mymarks = el => {
 function assignments() {
   const out = [];
   S.classes.forEach(c => { const ls = learnersOf(c.id); subjectsOf(c.id).forEach(s => {
-    const done = ls.filter(l => { const r = S.allResults.get(l.id + '|' + s.id); return r && (r.absent || (r.mark !== null && r.mark !== undefined)); }).length;
-    const lk = S.locks.get(lockKey(s.id, S.ctx.term, S.ctx.year)), locked = !!(lk && lk.locked);
+    const done = ls.filter(l => { const r = (S.allResults || new Map()).get(l.id + '|' + s.id); return r && (r.absent || (r.mark !== null && r.mark !== undefined)); }).length;
+    const lk = (S.locks || new Map()).get(lockKey(s.id, S.ctx.term, S.ctx.year)), locked = !!(lk && lk.locked);
     const status = !s.teacher_id ? 'NO TEACHER' : !ls.length ? 'NO LEARNERS' : locked ? 'SUBMITTED' : done === 0 ? 'NOT STARTED' : done < ls.length ? 'IN PROGRESS' : 'COMPLETE';
     out.push({ s, c, total: ls.length, done, locked, status, at: locked ? lk.at : null }); }); });
   return out.sort((a, b) => staffName(a.s.teacher_id).localeCompare(staffName(b.s.teacher_id)) || a.c.form - b.c.form);
@@ -2073,7 +2073,7 @@ async function loadDepts() {
 }
 async function saveDepts() { await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: S.depts }), at: new Date().toISOString() }); }
 PAGE_FN.departments = async () => {
-  await loadDepts(); try { await loadAllResults(); } catch { }
+  await loadDepts(); await loadLocks(); try { await loadAllResults(); } catch { } S.allResults = S.allResults || new Map(); S.locks = S.locks || new Map();
   const adm = isAdmin(), ed = adm && can('edit_subjects'), U = n => String(n || '').trim().toUpperCase();
   const allSubs = [...new Set([...subjectList(), ...S.subjects.map(x => U(x.name))].filter(Boolean))].sort();
   const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
