@@ -1082,7 +1082,7 @@ async function route() {
   if (!pageOK(pg)) { location.hash = '#/home'; return; }
   if (!$('#page')) renderShell();
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
-  const el = $('#page');
+  const oldEl = $('#page'), el = oldEl.cloneNode(false); oldEl.replaceWith(el); /* fresh element each render so page listeners never stack up */
   if (pg.k === 'overview') { el.innerHTML = '<p class="muted">Loading…</p>'; await guard(async () => { el.innerHTML = await PAGE_FN.overview(); PAGE_AFTER.overview(el); $('#main').scrollTop = 0; }); applyMedia(); return; }
   if (!S.school && !(pg.k === 'myschool') && !(isSuper() && pg.k === 'admin')) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : role() === 'school_admin' ? 'You have no school yet. Open <a href="#/myschool">My School</a> to add your school.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
   if (pg.k !== 'myschool' && !(await schoolSubOK()) && pg.k !== 'subscription') { if (role() === 'school_admin') { location.hash = '#/subscription'; return; } el.innerHTML = '<div class="card"><h2>Subscription inactive</h2><p>Your school\'s subscription is not active. Please ask your school administrator to renew it.</p></div>'; return; }
@@ -2065,9 +2065,9 @@ async function loadDepts() {
     const r = (await DB.select('audit_log', { school_id: sid, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))); return r[r.length - 1];
   };
   const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch { return []; } };
-  const [last, rows] = await Promise.all([cfg().catch(() => undefined), mem()]);
+  const [last, rows] = await Promise.all([cfg().catch(e => { console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem()]);
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
-  S.depts.forEach(d => { d.subjects = d.subjects || []; d.classes = d.classes || []; });
+  S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
   S.deptMem = {};
   rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
   const ids = new Set(S.depts.map(d => d.id)); Object.keys(S.deptMem).forEach(k => { S.deptMem[k] = S.deptMem[k].filter(i => ids.has(i)); });
@@ -2148,7 +2148,7 @@ PAGE_AFTER.departments = el => {
       const kind = act === 'addsub' ? 'subjects' : 'classes', v = pick(act === 'addsub' ? 'sub' : 'cls');
       if (!v) return toast(act === 'addsub' ? 'Choose a subject first' : 'Choose a class first', true);
       const o = kind === 'subjects' ? S.depts.find(x => x !== d && x.subjects.includes(v)) : null; if (o) o.subjects = o.subjects.filter(x => x !== v);
-      d[kind].push(v); return commit(o ? `Moved from ${o.name} to ${d.name}` : 'Added to ' + d.name);
+      if (!d[kind].includes(v)) d[kind].push(v); return commit(o ? `Moved from ${o.name} to ${d.name}` : 'Added to ' + d.name);
     }
     if (act === 'rmsub') { d.subjects = d.subjects.filter(x => x !== b.dataset.v); return commit('Subject removed from ' + d.name); }
     if (act === 'rmcls') { d.classes = d.classes.filter(x => x !== b.dataset.v); return commit('Class removed from ' + d.name); }
