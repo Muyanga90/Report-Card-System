@@ -2059,21 +2059,29 @@ PAGE_AFTER.monitor = el => { liveMonitorOpen();
    Departments (with their subjects, classes and head) are kept as one small record in the existing audit_log table, so no new database table is needed. */
 const dpId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 async function loadDepts() {
-  try {
-    const r = (await DB.select('audit_log', { school_id: S.school.id, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))), last = r[r.length - 1];
-    S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : [];
-  } catch { S.depts = S.depts || []; }
+  const sid = S.school.id;
+  const cfg = async () => {
+    if (LIVE) { const { data, error } = await sb.from('audit_log').select('*').eq('school_id', sid).eq('action', 'dept.config').order('at', { ascending: false }).limit(1); if (error) throw error; return data[0]; }
+    const r = (await DB.select('audit_log', { school_id: sid, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))); return r[r.length - 1];
+  };
+  const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch { return []; } };
+  const [last, rows] = await Promise.all([cfg().catch(() => undefined), mem()]);
+  if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = d.subjects || []; d.classes = d.classes || []; });
   S.deptMem = {};
-  try {
-    (await DB.select('audit_log', { school_id: S.school.id, action: 'dept.member' })).sort((a, b) => String(a.at).localeCompare(String(b.at)))
-      .forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
-  } catch { }
+  rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
   const ids = new Set(S.depts.map(d => d.id)); Object.keys(S.deptMem).forEach(k => { S.deptMem[k] = S.deptMem[k].filter(i => ids.has(i)); });
+}
+/* loads everything the Departments page needs in parallel; marks/locks are cached for 60 seconds */
+async function loadDeptData() {
+  const key = [S.school.id, S.ctx.term, S.ctx.year].join('|'), fresh = S._dpKey === key && Date.now() - (S._dpAt || 0) < 60000 && S.allResults && S.locks;
+  await Promise.all([loadDepts(), fresh ? null : Promise.all([loadLocks(), loadAllResults().catch(() => { })])]);
+  if (!fresh) { S._dpKey = key; S._dpAt = Date.now(); }
+  S.allResults = S.allResults || new Map(); S.locks = S.locks || new Map();
 }
 async function saveDepts() { await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: S.depts }), at: new Date().toISOString() }); }
 PAGE_FN.departments = async () => {
-  await loadDepts(); await loadLocks(); try { await loadAllResults(); } catch { } S.allResults = S.allResults || new Map(); S.locks = S.locks || new Map();
+  await loadDeptData();
   const adm = isAdmin(), ed = adm && can('edit_subjects'), U = n => String(n || '').trim().toUpperCase();
   const allSubs = [...new Set([...subjectList(), ...S.subjects.map(x => U(x.name))].filter(Boolean))].sort();
   const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
