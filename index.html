@@ -1590,12 +1590,12 @@ PAGE_FN.staff = async () => {
   const stat = S9.map((s, i) => { if (!s.id) return null; const idx = subs.indexOf(s); const a = subjectAnalysis(rows, idx, sc).all; return { a, status: subjectStatus(a, +S.school.min_pass_rate), check: !s.teacher_id ? 'NO TEACHER' : (S.staff.some(p => p.id === s.teacher_id) ? 'OK' : 'NOT IN STAFF LIST') }; });
   const ok = stat.filter(x => x && x.check === 'OK').length, tot = stat.filter(Boolean).length;
   const adm = can('edit_subjects');
-  return head + `<div class="grid2" style="grid-template-columns:minmax(260px,1fr) minmax(0,3fr);align-items:start"><div class="card"><h2>A. Teachers (all staff)</h2><div class="tw"><table class="green"><thead><tr><th>No.</th><th>TEACHER NAME</th></tr></thead><tbody>${S.staff.filter(p => p.active).map((p, i) => `<tr><td class="n">${i + 1}</td><td style="background:var(--input)">${esc(p.full_name || p.email)}</td></tr>`).join('')}</tbody></table></div>
+  return head + `<div class="grid2 split-ab"><div class="card"><h2>A. Teachers (all staff)</h2><div class="tw"><table class="green"><thead><tr><th>No.</th><th>TEACHER NAME</th></tr></thead><tbody>${S.staff.filter(p => p.active).map((p, i) => `<tr><td class="n">${i + 1}</td><td style="background:var(--input)">${esc(p.full_name || p.email)}</td></tr>`).join('')}</tbody></table></div>
   <p class="muted">Add teachers in the <a href="#/admin">Admin Desk</a>.</p></div>
   <div class="card"><div class="grid2"><div class="field"><label>HEAD TEACHER</label><input class="in-y" id="headT" value="${esc(S.school.head_teacher)}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>CLASS TEACHER (${esc(classLabel(c))})</label><select class="in-y" id="ctSel" ${can('edit_subjects') ? '' : 'disabled'}>${teacherOpts(c.class_teacher_id)}</select></div>
   <div class="field"><label>PASS MARK (subject statistics)</label><input class="in-y" type="number" id="passMark" value="${S.school.pass_mark}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>MINIMUM PASS RATE (%)</label><input class="in-y" type="number" id="minRate" value="${Math.round(S.school.min_pass_rate * 100)}" ${can('edit_subjects') ? '' : 'disabled'}></div></div>
-  <h2>B. Subjects, their teachers and class performance</h2><div class="tw"><table class="green"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th class="n">MARKS ENTERED</th><th class="n">CLASS AVERAGE</th><th class="n">PASS RATE</th><th>STATUS</th></tr></thead><tbody>
-  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n">${i + 1}</td><td><select class="in-b" data-sn="${i + 1}" ${adm ? '' : 'disabled'}>${subjectOpts(s.name)}</select></td><td><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td>${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n">${st ? st.a.sat : ''}</td><td class="n">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n">${st ? pct(st.a.pass) : ''}</td><td>${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  <h2>B. Subjects, their teachers and class performance</h2><div class="tw"><table class="green subjtab"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th class="n">MARKS ENTERED</th><th class="n">CLASS AVERAGE</th><th class="n">PASS RATE</th><th>STATUS</th></tr></thead><tbody>
+  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n" data-l="No.">${i + 1}</td><td data-l="Subject"><select class="in-b" data-sn="${i + 1}" ${adm ? '' : 'disabled'}>${subjectOpts(s.name)}</select></td><td data-l="Teacher"><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td data-l="Check">${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n" data-l="Marks entered">${st ? st.a.sat : ''}</td><td class="n" data-l="Class average">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n" data-l="Pass rate">${st ? pct(st.a.pass) : ''}</td><td data-l="Status">${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
   <div class="row mt"><span class="pill ${ok === tot && tot ? 'ok' : 'warn'}">${tot ? (ok === tot ? 'ALL SUBJECTS PAIRED' : 'CHECK PAIRING') : 'NO SUBJECTS YET'}</span><div style="flex:1"></div>${adm ? '<button class="btn gold" id="saveSubs">Save staff &amp; subjects</button><button class="btn ghost" id="copySubs">Copy to other classes…</button>' : ''}</div></div></div>`;
 };
 PAGE_AFTER.staff = el => {
@@ -1821,6 +1821,7 @@ PAGE_FN.overview = async () => {
 };
 let OV = [];
 PAGE_AFTER.overview = () => {
+  if (!$('#ovQ')) return;
   const money = !isDO(), full = !isDO();
   const rate = () => parseFloat($('#ovRate') ? $('#ovRate').value : '') || 0, fm = n => Number(n).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = () => { const q = ($('#ovQ').value || '').toLowerCase(); return OV.filter(r => !q || ((r.sname || '') + ' ' + (r.sdistrict || '')).toLowerCase().includes(q)); };
@@ -2785,5 +2786,52 @@ function renderParentPortal() {
 .lfree .close{margin-top:12px;padding-top:11px;border-top:1px solid rgba(224,160,67,.35);font-weight:700;font-style:italic;color:var(--gold)}
 @media(max-width:1100px){.lmain{flex-direction:column!important;align-items:center!important;justify-content:center!important;padding:10px 14px 20px!important}.lw{flex:none}.lfree{order:0}}
 @media(max-width:560px){.cp-hero{padding:56px 14px 28px!important}.cp-hero .flag-slot{height:130px}}
+
+/* ===== PHONE FIT (added) ===== */
+.split-ab{grid-template-columns:minmax(260px,1fr) minmax(0,3fr);align-items:start}
+.card,.page,.grid2>*,.split-ab>*{min-width:0}
+.tw{max-width:100%}
+@media(max-width:860px){.split-ab{grid-template-columns:minmax(0,1fr)}}
+body.phone .grid2,body.phone .split-ab,body.phone [style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr)!important}
+body.phone .tw{max-height:none;overflow-x:auto;-webkit-overflow-scrolling:touch}
+body.phone table:not(.entry) th,body.phone table:not(.entry) td{padding:5px 7px;font-size:12.5px}
+body.phone table.fitcols th,body.phone table.fitcols td{white-space:normal}
+body.phone .row{gap:8px}
+body.phone .row>.btn{flex:1 1 auto}
+body.phone .page-h{flex-wrap:wrap;gap:8px}
+body.phone h1{font-size:1.3rem}
+body.phone .tabs button{padding:8px 10px}
+body.phone .modal.wide{width:100%}
+body.phone .modal .mb{padding:12px}
+body.phone .slip{padding:12px;overflow-x:auto}
+body.phone .slip table{font-size:11px}
+body.phone .slip table th,body.phone .slip table td{white-space:normal;padding:4px 4px}
+
+/* ===== B table as cards on phones ===== */
+@media(max-width:860px){
+table.subjtab thead{display:none}
+table.subjtab,table.subjtab tbody,table.subjtab tr,table.subjtab td{display:block;width:100%}
+table.subjtab tr{border:1px solid var(--line);border-radius:10px;margin:0 0 10px;padding:8px;background:#fff}
+table.subjtab td{border:0!important;padding:5px 2px!important;white-space:normal!important;display:flex!important;justify-content:space-between;align-items:center;gap:10px;text-align:right!important;font-size:13px!important}
+table.subjtab td::before{content:attr(data-l);font-size:11px;font-weight:700;color:var(--mute);text-align:left;flex:0 0 36%}
+table.subjtab td select{flex:1;min-width:0;width:100%;font-size:16px}
+table.subjtab td:first-child{font-weight:700;color:var(--navy)}
+}
+body.phone table.subjtab thead{display:none}
+body.phone table.subjtab,body.phone table.subjtab tbody,body.phone table.subjtab tr,body.phone table.subjtab td{display:block;width:100%}
+body.phone table.subjtab tr{border:1px solid var(--line);border-radius:10px;margin:0 0 10px;padding:8px;background:#fff}
+body.phone table.subjtab td{border:0!important;padding:5px 2px!important;white-space:normal!important;display:flex!important;justify-content:space-between;align-items:center;gap:10px;text-align:right!important;font-size:13px!important}
+body.phone table.subjtab td::before{content:attr(data-l);font-size:11px;font-weight:700;color:var(--mute);text-align:left;flex:0 0 36%}
+body.phone table.subjtab td select{flex:1;min-width:0;width:100%;font-size:16px}
+body.phone table.subjtab td:first-child{font-weight:700;color:var(--navy)}
 </style>
+<script>
+/* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
+(function(){
+  function tag(){document.querySelectorAll('.tw table:not(.entry)').forEach(function(t){
+    var n=t.querySelectorAll('thead th').length;t.classList.toggle('fitcols',n>0&&n<=5);});}
+  new MutationObserver(tag).observe(document.body,{childList:true,subtree:true});
+  document.addEventListener('DOMContentLoaded',tag);
+})();
+</script>
 </body></html>
