@@ -990,7 +990,7 @@ const PAGES = [
   { k: 'home', t: 'Home', i: 'home', r: ['*'] },
   { k: 'panel', t: 'Control Panel', i: 'grid', r: ['*'] },
   { g: 'Results' },
-  { k: 'results', t: 'Results Entry', i: 'edit', r: ['super_admin', 'school_admin'] },
+  { k: 'results', t: 'Results Entry', i: 'edit', r: ['super_admin', 'school_admin', 'teacher'] },
   { k: 'mymarks', t: 'My Marks', i: 'edit', r: ['teacher'] },
   { k: 'monitor', t: 'Teacher Monitor', i: 'users', r: ['super_admin', 'school_admin'] },
   { k: 'print', t: 'Report Forms', i: 'print', r: ['*'] },
@@ -1334,6 +1334,7 @@ const learnerForm = (l = {}) => `<div class="grid2"><div class="field"><label>Su
  <div class="field"><label>Sex *</label><select name="sex">${optList([['M', 'Male (M)'], ['F', 'Female (F)']], l.sex)}</select></div><div class="field"><label>Register No. (SN)</label><input name="sn" type="number" value="${esc(l.sn)}"></div>
  <div class="field"><label>Parent / guardian name</label><input name="guardian_name" value="${esc(l.guardian_name)}"></div><div class="field"><label>Guardian phone (WhatsApp / SMS)</label><input name="guardian_phone" value="${esc(l.guardian_phone)}"></div>
  <div class="field"><label>Guardian email</label><input name="guardian_email" type="email" value="${esc(l.guardian_email)}"></div></div>`;
+const teacherNote = (subs, c) => role() === 'teacher' ? (subs.some(x => canEditSubject(x, c)) ? '<p class="muted noprint" style="margin:0 0 8px">You can type marks only in the columns of subjects assigned to you; other columns are locked.</p>' : '<div class="card noprint"><b>None of the subjects in this class are assigned to you.</b> Open <a href="#/mymarks">My Marks</a> and tap <b>Add to my subjects</b> first.</div>') : '';
 const resultsEnd = async () => {
   const c = curClass(); const head = pageHead('Results Entry', 'Type each mark (0–100) or <b>AB</b> if absent. Saves automatically.') + ctxBar() + assessBar();
   if (!c) return head + needClass();
@@ -1343,7 +1344,7 @@ const resultsEnd = async () => {
   const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map((s, i) => { const m = r.marks[i]; return `<td class="n"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${s.id}" value="${m ?? ''}" ${canEditSubject(s, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="numeric" maxlength="3"></td>`; }).join('')}
   <td class="n" data-c="sat">${r.sat}</td><td class="n" data-c="passed">${r.passed}</td><td class="n" data-c="total">${r.total}</td>${f3 ? `<td class="n" data-c="points"><b>${ptsShow(r.points)}</b></td>` : ''}<td class="n" data-c="pos"><b>${r.position}</b></td><td data-c="res">${resCell(r)}</td>
   <td class="noprint">${ed ? `<button class="btn ghost sm" data-edit="${r.id}">Edit</button>` : ''}</td></tr>`).join('');
-  return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))}</b><span class="muted">Boys: ${rows.filter(r => r.sex === 'M').length} · Girls: ${rows.filter(r => r.sex === 'F').length} · Class size: ${rows.length}</span><div class="sp" style="flex:1"></div>
+  return head + teacherNote(subs, c) + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))}</b><span class="muted">Boys: ${rows.filter(r => r.sex === 'M').length} · Girls: ${rows.filter(r => r.sex === 'F').length} · Class size: ${rows.length}</span><div class="sp" style="flex:1"></div>
   ${ed ? '<button class="btn gold" id="addL">+ Add learner</button><button class="btn ghost" id="bulkL">Paste learners</button><button class="btn ghost" data-upload="1">Upload class list</button>' : ''}${can('manage_learners') ? '<button class="btn ghost" id="clrL">Delete class list</button>' : ''}<span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}<th class="n">SAT</th><th class="n">PASSED</th><th class="n">TOTAL</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>RESULT</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 9}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div>
   <p class="muted" style="margin-bottom:0">${f3 ? 'Forms 3-5: POINTS = English grade + best 5 other subject grades (lower is better). ' : 'Forms 1-2: TOTAL = best 6 subjects. '}Pass = at least 6 subjects at grade 1-4${f3 ? ' with no fail among the counted subjects' : ''}.</p></div>`;
@@ -1380,7 +1381,7 @@ PAGE_FN.results = async () => {
   const rows = computedClass(c.id);
   const th = subs.map(x => `<th class="n">${esc(x.name)}</th>`).join('');
   const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map(x => { const e = S.asm.get(r.id + '|' + x.id), m = e ? (e.absent ? 'AB' : Number(e.mark)) : ''; return `<td class="n"><input class="mk ${gradeCls(m === '' ? null : m)}" data-l="${r.id}" data-s="${x.id}" value="${m}" ${canEditSubject(x, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="decimal"></td>`; }).join('')}</tr>`).join('');
-  return head + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))} · ${esc(label)}</b><span class="muted">Class size: ${rows.length}</span><span id="saveState" class="muted"></span></div>
+  return head + teacherNote(subs, c) + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))} · ${esc(label)}</b><span class="muted">Class size: ${rows.length}</span><span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}</tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 3}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div></div>`;
 };
 async function saveAssess(inp) {
