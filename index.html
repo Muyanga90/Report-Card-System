@@ -123,6 +123,18 @@ table.entry td{padding:2px 3px}table.entry input.mk{width:56px;text-align:center
 table.entry input.mk[disabled]{background:#eef1f5;color:#8a94a2}
 .g1{color:#1b5e20}.g2{color:#2e7d32}.g3{color:#33691e}.g4{color:#8a6100}.g5{color:var(--red)}
 input.mk.g5{background:#ffd9d6}input.mk.ab{background:#e4e8ee;color:var(--mute)}
+/* My Marks: learner cards (name on top, sex on the right, mark box right below) */
+.lcs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.lc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px 14px;box-shadow:0 1px 4px rgba(20,30,50,.08)}
+.lc-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.lc-name{min-width:0;font-size:15px;line-height:1.3;color:var(--ink)}.lc-name b{text-transform:uppercase;letter-spacing:.2px}
+.lc-sn{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.lc-sex{flex:none;min-width:36px;text-align:center;border-radius:8px;padding:4px 10px;font-size:13px;font-weight:700;background:var(--blue-l);color:var(--navy)}.lc-sex.f{background:#F6E3EC;color:#8A2D5B}
+.lc-bot{display:flex;align-items:center;gap:10px;margin-top:10px}
+.lc input.mk{flex:1;min-width:0;width:auto;height:50px;font-size:22px;font-weight:700;text-align:center;border:1px solid var(--line);border-radius:10px;background:var(--input);color:var(--ink)}
+.lc input.mk:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.lc input.mk[disabled]{background:#eef1f5;color:#8a94a2}
+.lc-gr{flex:none;min-width:92px;text-align:center;font-size:12px;font-weight:700;letter-spacing:.3px;color:var(--mute);border-radius:8px;padding:8px 6px;background:var(--cream)}.lc-gr:empty::before{content:'Grade'}.lc-gr:empty{opacity:.55}
 .tile-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .tile{background:var(--navy);color:#fff;border-radius:12px;padding:16px;text-decoration:none;display:block;border-bottom:4px solid var(--gold)}
 .tile:hover{background:var(--navy-d)} .tile b{display:block;font-size:15px}.tile span{font-size:12px;color:#b9c6da}
@@ -1604,6 +1616,7 @@ async function deleteClassList(cid) {
 }
 
 /* ============ STAFF & SUBJECTS ============ */
+const purgeSub = async (t, sid) => { if (LIVE) { const { error } = await sb.from(t).delete().eq('subject_id', sid); if (error) throw error; } else { const r = await DB.select(t, { subject_id: sid }); for (const x of r) await DB.remove(t, x.id); } };
 PAGE_FN.staff = async () => {
   const c = curClass(); const head = pageHead('Staff & Subjects', 'Pair each subject with its teacher. Position 1 is the first subject (English) used by the points rule.') + ctxBar(); if (!c) return head + needClass();
   const subs = subjectsOf(c.id), rows = computedClass(c.id), sc = scaleArr(), S9 = [...Array(9)].map((_, i) => subs.find(s => s.position === i + 1) || { position: i + 1 });
@@ -1614,8 +1627,9 @@ PAGE_FN.staff = async () => {
   <p class="muted">Add teachers in the <a href="#/admin">Admin Desk</a>.</p></div>
   <div class="card"><div class="grid2"><div class="field"><label>HEAD TEACHER</label><input class="in-y" id="headT" value="${esc(S.school.head_teacher)}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>CLASS TEACHER (${esc(classLabel(c))})</label><select class="in-y" id="ctSel" ${can('edit_subjects') ? '' : 'disabled'}>${teacherOpts(c.class_teacher_id)}</select></div>
   <div class="field"><label>PASS MARK (subject statistics)</label><input class="in-y" type="number" id="passMark" value="${S.school.pass_mark}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>MINIMUM PASS RATE (%)</label><input class="in-y" type="number" id="minRate" value="${Math.round(S.school.min_pass_rate * 100)}" ${can('edit_subjects') ? '' : 'disabled'}></div></div>
-  <h2>B. Subjects, their teachers and class performance</h2><div class="tw"><table class="green subjtab"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th class="n">MARKS ENTERED</th><th class="n">CLASS AVERAGE</th><th class="n">PASS RATE</th><th>STATUS</th></tr></thead><tbody>
-  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n" data-l="No.">${i + 1}</td><td data-l="Subject"><select class="in-b" data-sn="${i + 1}" ${adm ? '' : 'disabled'}>${subjectOpts(s.name)}</select></td><td data-l="Teacher"><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td data-l="Check">${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n" data-l="Marks entered">${st ? st.a.sat : ''}</td><td class="n" data-l="Class average">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n" data-l="Pass rate">${st ? pct(st.a.pass) : ''}</td><td data-l="Status">${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  <h2>B. Subjects, their teachers and class performance</h2><div class="tw"><table class="green subjtab"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th class="n">MARKS ENTERED</th><th class="n">CLASS AVERAGE</th><th class="n">PASS RATE</th><th>STATUS</th><th></th></tr></thead><tbody>
+  ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n" data-l="No.">${i + 1}</td><td data-l="Subject"><select class="in-b" data-sn="${i + 1}" ${adm ? '' : 'disabled'}>${subjectOpts(s.name)}</select></td><td data-l="Teacher"><select class="in-y" data-st="${i + 1}" ${adm ? '' : 'disabled'}>${teacherOpts(s.teacher_id)}</select></td><td data-l="Check">${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td class="n" data-l="Marks entered">${st ? st.a.sat : ''}</td><td class="n" data-l="Class average">${st && st.a.mean != null ? st.a.mean.toFixed(1) : ''}</td><td class="n" data-l="Pass rate">${st ? pct(st.a.pass) : ''}</td><td data-l="Status">${st ? `<span class="pill ${st.status === 'WORK HARDER' ? 'bad' : st.status === 'SATISFACTORY' ? 'ok' : 'mute'}">${st.status}</span>` : ''}</td><td data-l="">${adm && s.id ? `<button class="btn danger sm" data-clr="${s.id}">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  ${adm ? `<div class="row noprint" style="margin-top:10px"><input id="bNew" class="in-y" placeholder="Add a new subject to this class, e.g. GEOGRAPHY" style="flex:1;min-width:200px"><select id="bTeach" class="in-y">${teacherOpts(null)}</select><button class="btn gold" id="bAdd">+ Add subject</button></div>` : ''}
   <div class="row mt"><span class="pill ${ok === tot && tot ? 'ok' : 'warn'}">${tot ? (ok === tot ? 'ALL SUBJECTS PAIRED' : 'CHECK PAIRING') : 'NO SUBJECTS YET'}</span><div style="flex:1"></div>${adm ? '<button class="btn gold" id="saveSubs">Save staff &amp; subjects</button><button class="btn ghost" id="copySubs">Copy to other classes…</button>' : ''}</div></div></div>`;
 };
 PAGE_AFTER.staff = el => {
@@ -1659,6 +1673,22 @@ PAGE_AFTER.staff = el => {
   }
   const c = curClass(); if (!c) return;
   const sv = $('#saveSubs', el); if (!sv) return;
+  $$('[data-clr]', el).forEach(b => b.onclick = () => guard(async () => {
+    const x = S.subjects.find(q => q.id === b.dataset.clr); if (!x) return;
+    let marks = 0; try { marks = await DB.count('results', { subject_id: x.id }); } catch { }
+    if (!await confirmBox(`Delete ${x.name} from ${classLabel(c)}?${marks ? ' ' + marks + ' mark(s) entered for it in this class will be deleted.' : ''} The subject stays in the school list. This cannot be undone.`, 'Delete')) return;
+    await purgeSub('results', x.id); try { await purgeSub('assessment_marks', x.id); } catch { }
+    await DB.remove('class_subjects', x.id); await loadSchoolData(); toast('Subject deleted from this class'); route();
+  }));
+  const addB = $('#bAdd', el); if (addB) addB.onclick = () => guard(async () => {
+    const U = n => String(n || '').trim().toUpperCase(), nm = U($('#bNew', el).value); if (!nm) return toast('Type a subject name first', true);
+    if (subjectsOf(c.id).some(q => U(q.name) === nm)) return toast(nm + ' is already in this class', true);
+    const used = new Set(subjectsOf(c.id).map(q => q.position)), pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n)); if (!pos) return toast('This class already has 9 subjects. Delete one first.', true);
+    const base = subjectList().length ? subjectList() : [...new Set(S.subjects.map(q => U(q.name)).filter(Boolean))];
+    if (!base.includes(nm)) { const list = [...base, nm]; await DB.update('schools', S.school.id, { subject_list: list }); S.school.subject_list = list; }
+    await DB.upsert('class_subjects', { school_id: S.school.id, class_id: c.id, position: pos, name: nm, teacher_id: $('#bTeach', el).value || null }, 'class_id,position');
+    await loadSchoolData(); toast('Subject added to ' + classLabel(c)); route();
+  });
   const collect = () => [...Array(9)].map((_, i) => ({ position: i + 1, name: ($(`[data-sn="${i + 1}"]`, el).value || '').trim(), teacher_id: $(`[data-st="${i + 1}"]`, el).value || null }));
   const writeSubs = async (cid, list) => {
     const have = S.subjects.filter(s => s.class_id === cid);
@@ -1923,17 +1953,18 @@ PAGE_FN.mymarks = async () => {
   const lk = S.locks.get(lockKey(sel.id, S.ctx.term, S.ctx.year));
   const opts = mine.map(s => [s.id, `${classLabel(S.classes.find(x => x.id === s.class_id))} — ${s.name}`]);
   const body = rows.map(r => { const m = getM(r), g = m === 'AB' || m === null ? null : gradeOf(m, sc);
-    return `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td><td class="n"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3"></td><td data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</td></tr>`; }).join('');
+    return `<div class="lc" data-id="${r.id}"><div class="lc-top"><div class="lc-name"><b>${esc(r.surname)}</b> ${esc(r.forenames)}<span class="lc-sn">No. ${r.sn ?? ''}</span></div>${r.sex ? `<span class="lc-sex ${/^f/i.test(r.sex) ? 'f' : ''}">${esc(r.sex)}</span>` : ''}</div><div class="lc-bot"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3" placeholder="Mark (0–100 or AB)" aria-label="Mark for ${esc(r.surname)} ${esc(r.forenames)}"><span class="lc-gr" data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</span></div></div>`; }).join('');
   return head + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
   ${asm ? '' : `<span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span>`}<span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
   ${asm ? '<span class="muted">Saves automatically. No submission needed for this assessment.</span>' : locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : '<button class="btn gold" id="mySubmit">Submit marks to administrator</button>'}<span id="saveState" class="muted"></span></div>
-  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th><th class="n">${esc(sel.name)} · ${esc(classLabel(c))} (0–100 or AB)</th><th>GRADE</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="muted center">No learners in this class yet.</td></tr>'}</tbody></table></div></div>` + claimCard();
+  <p class="muted" style="margin:4px 0 10px">Type each learner's mark in the box under their name (0–100, or AB if absent). ${esc(sel.name)} · ${esc(classLabel(c))}</p>
+  <div class="lcs">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>` + claimCard();
 };
 PAGE_AFTER.mymarks = el => {
   const sel = S._mySel; if (!sel) return; const c = curClass();
   el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
   $('#mySub', el).onchange = e => { lsSet('lme_mysub', e.target.value); const s = S.subjects.find(x => x.id === e.target.value); if (s) { S.ctx.classId = s.class_id; saveCtx(); } guard(async () => { await loadResults(); route(); }); };
-  el.addEventListener('change', e => { if (!e.target.classList.contains('mk')) return; guard(async () => { await saveMark(e.target); const v = parseMark(e.target.value), g = gradeOf(v, scaleArr()); const cell = $('[data-gr]', e.target.closest('tr')); if (cell) cell.textContent = v === 'AB' ? 'ABSENT' : g ? g + ' · ' + levelOf(g, scaleArr()) : ''; const ins = $$('input.mk', el); $('#prog', el).textContent = `${ins.filter(i => i.value.trim() !== '').length} of ${ins.length} marks entered`; }); });
+  el.addEventListener('change', e => { if (!e.target.classList.contains('mk')) return; guard(async () => { await saveMark(e.target); const v = parseMark(e.target.value), g = gradeOf(v, scaleArr()); const cell = $('[data-gr]', e.target.closest('.lc')); if (cell) cell.textContent = v === 'AB' ? 'ABSENT' : g ? g + ' · ' + levelOf(g, scaleArr()) : ''; const ins = $$('input.mk', el); $('#prog', el).textContent = `${ins.filter(i => i.value.trim() !== '').length} of ${ins.length} marks entered`; }); });
   el.addEventListener('keydown', e => { if (!e.target.classList.contains('mk')) return; const ins = $$('input.mk:not([disabled])', el), i = ins.indexOf(e.target), j = { Enter: i + 1, ArrowDown: i + 1, ArrowUp: i - 1 }[e.key]; if (j !== undefined && ins[j]) { e.preventDefault(); ins[j].focus(); ins[j].select(); } });
   el.addEventListener('focusin', e => { if (e.target.classList.contains('mk')) e.target.select(); });
   const sb2 = $('#mySubmit', el); if (sb2) sb2.onclick = async () => {
