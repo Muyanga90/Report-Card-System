@@ -697,12 +697,19 @@ const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
 const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
 const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => nameOrder(fullName(a), fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
 const nameOrder = new Intl.Collator().compare;
-const subjectList = () => (S.school && S.school.subject_list) || [];
-const listed = n => !subjectList().length || subjectList().map(x => String(x || '').trim().toUpperCase()).includes(String(n || '').trim().toUpperCase());
+const subjectList = () => [...new Set(((S.school && S.school.subject_list) || []).flatMap(x => String(x || '').split(/[,;\n]+/)).map(x => x.trim().toUpperCase()).filter(Boolean))];
+const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
-const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
+const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
+const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
 document.addEventListener('click', e => {
+  const rel = e.target.closest('[data-release]');
+  if (rel) { e.preventDefault(); const id = rel.dataset.release; guard(async () => {
+    if (!await confirmBox('Remove this subject from your list? Marks already entered are kept.', 'Remove')) return;
+    if (LIVE) { let r = await sb.rpc('release_subject', { p_id: id }); if (r.error) r = await sb.from('class_subjects').update({ teacher_id: null }).eq('id', id); if (r.error) throw r.error; }
+    else await DB.update('class_subjects', id, { teacher_id: null });
+    await loadSchoolData(); toast('Subject removed'); route(); }); return; }
   if (!e.target.closest('#claimBtn')) return;
   guard(async () => {
     const id = $('#claimSel').value;
@@ -1603,9 +1610,9 @@ PAGE_FN.staff = async () => {
 };
 PAGE_AFTER.staff = el => {
   if (can('edit_subjects')) {
-    el.insertAdjacentHTML('beforeend', `<div class="card noprint"><h2>School subject list</h2><p class="muted">Added by the head teacher or administrator. One subject per line. Only these subjects can be chosen for a class.</p><textarea id="subList" style="min-height:180px">${esc(subjectList().join('\n'))}</textarea><button class="btn gold" id="saveList">Save subject list</button></div>`);
+    el.insertAdjacentHTML('beforeend', `<div class="card noprint"><h2>School subject list</h2><p class="muted">Added by the head teacher or administrator. One subject per line (commas also work). Only these subjects can be chosen for a class.</p><textarea id="subList" style="min-height:180px">${esc(subjectList().join('\n'))}</textarea><button class="btn gold" id="saveList">Save subject list</button></div>`);
     $('#saveList', el).onclick = () => guard(async () => {
-      const list = [...new Set($('#subList', el).value.split('\n').map(x => x.trim().toUpperCase()).filter(Boolean))];
+      const list = [...new Set($('#subList', el).value.split(/[\n,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
       await DB.update('schools', S.school.id, { subject_list: list });
       S.school.subject_list = list; toast('Subject list saved'); route();
     });
