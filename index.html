@@ -704,7 +704,7 @@ const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
 const claimChoices = () => { const out = [], me = S.profile && S.profile.id;
   S.classes.forEach(c => { const have = S.subjects.filter(x => x.class_id === c.id);
-    have.forEach(x => { if (x.teacher_id !== me && listed(x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}${x.teacher_id ? ' (now ' + (staffName(x.teacher_id) || 'another teacher') + ')' : ''}` }); });
+    have.forEach(x => { if (!x.teacher_id && listed(x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}${x.teacher_id ? ' (now ' + (staffName(x.teacher_id) || 'another teacher') + ')' : ''}` }); });
     const used = new Set(have.map(x => x.position)); let free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !used.has(n));
     subjectList().filter(n => !have.some(x => String(x.name).trim().toUpperCase() === n)).forEach(n => { if (free.length) out.push({ v: 'n:' + c.id + ':' + n, t: `${classLabel(c)} — ${n}` }); }); });
   return out; };
@@ -733,7 +733,7 @@ const classTermOf = (cid, term, year) => S.classTerms.find(x => x.class_id === c
 function canEditSubject(sub, cls) {
   if (!S.profile) return false;
   if (can('manage_marks')) return true;
-  if (isLocked(sub.id)) return false;
+  if (isLocked(sub.id) && !(S.assess && S.assess !== 'END')) return false;
   return sub.teacher_id === S.profile.id && listed(sub.name);
 }
 function classRows(cid, map = S.results) {
@@ -1334,13 +1334,13 @@ const learnerForm = (l = {}) => `<div class="grid2"><div class="field"><label>Su
  <div class="field"><label>Sex *</label><select name="sex">${optList([['M', 'Male (M)'], ['F', 'Female (F)']], l.sex)}</select></div><div class="field"><label>Register No. (SN)</label><input name="sn" type="number" value="${esc(l.sn)}"></div>
  <div class="field"><label>Parent / guardian name</label><input name="guardian_name" value="${esc(l.guardian_name)}"></div><div class="field"><label>Guardian phone (WhatsApp / SMS)</label><input name="guardian_phone" value="${esc(l.guardian_phone)}"></div>
  <div class="field"><label>Guardian email</label><input name="guardian_email" type="email" value="${esc(l.guardian_email)}"></div></div>`;
-const teacherNote = (subs, c) => role() === 'teacher' ? (subs.some(x => canEditSubject(x, c)) ? '<p class="muted noprint" style="margin:0 0 8px">You can type marks only in the columns of subjects assigned to you; other columns are locked.</p>' : '<div class="card noprint"><b>None of the subjects in this class are assigned to you.</b> Open <a href="#/mymarks">My Marks</a> and tap <b>Add to my subjects</b> first.</div>') : '';
+const teacherNote = (subs, c) => role() === 'teacher' ? (subs.some(x => canEditSubject(x, c)) ? '<p class="muted noprint" style="margin:0 0 8px">All subjects are visible, but you can type marks only in the columns of subjects assigned to you. Columns marked 🔒 belong to other teachers and are locked.</p>' : '<div class="card noprint"><b>None of the subjects in this class are assigned to you.</b> Open <a href="#/mymarks">My Marks</a> and tap <b>Add to my subjects</b> first.</div>') : '';
 const resultsEnd = async () => {
   const c = curClass(); const head = pageHead('Results Entry', 'Type each mark (0–100) or <b>AB</b> if absent. Saves automatically.') + ctxBar() + assessBar();
   if (!c) return head + needClass();
   const subs = subjectsOf(c.id); if (!subs.length) return head + `<div class="card"><h2>No subjects for ${esc(classLabel(c))}</h2><p>Add up to 9 subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
   const rows = computedClass(c.id), f3 = +c.form >= 3, ed = canManage(c);
-  const th = subs.map(s => `<th class="n" title="${esc(staffName(s.teacher_id) || 'No teacher')}">${esc(s.name)}<div style="font-weight:400;font-size:10px;opacity:.8">${esc(staffName(s.teacher_id).split(' ').slice(-1)[0] || '')}</div></th>`).join('');
+  const th = subs.map(s => `<th class="n" title="${esc(staffName(s.teacher_id) || 'No teacher')}">${esc(s.name)}${role() === 'teacher' && !canEditSubject(s, c) ? ' 🔒' : ''}<div style="font-weight:400;font-size:10px;opacity:.8">${esc(staffName(s.teacher_id).split(' ').slice(-1)[0] || '')}</div></th>`).join('');
   const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map((s, i) => { const m = r.marks[i]; return `<td class="n"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${s.id}" value="${m ?? ''}" ${canEditSubject(s, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="numeric" maxlength="3"></td>`; }).join('')}
   <td class="n" data-c="sat">${r.sat}</td><td class="n" data-c="passed">${r.passed}</td><td class="n" data-c="total">${r.total}</td>${f3 ? `<td class="n" data-c="points"><b>${ptsShow(r.points)}</b></td>` : ''}<td class="n" data-c="pos"><b>${r.position}</b></td><td data-c="res">${resCell(r)}</td>
   <td class="noprint">${ed ? `<button class="btn ghost sm" data-edit="${r.id}">Edit</button>` : ''}</td></tr>`).join('');
@@ -1379,7 +1379,7 @@ PAGE_FN.results = async () => {
   const subs = subjectsOf(c.id); if (!subs.length) return head + `<div class="card"><h2>No subjects for ${esc(classLabel(c))}</h2><p>Add subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
   await loadAsm(c, kind);
   const rows = computedClass(c.id);
-  const th = subs.map(x => `<th class="n">${esc(x.name)}</th>`).join('');
+  const th = subs.map(x => `<th class="n" title="${esc(staffName(x.teacher_id) || 'No teacher')}">${esc(x.name)}${role() === 'teacher' && !canEditSubject(x, c) ? ' 🔒' : ''}</th>`).join('');
   const body = rows.map(r => `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${subs.map(x => { const e = S.asm.get(r.id + '|' + x.id), m = e ? (e.absent ? 'AB' : Number(e.mark)) : ''; return `<td class="n"><input class="mk ${gradeCls(m === '' ? null : m)}" data-l="${r.id}" data-s="${x.id}" value="${m}" ${canEditSubject(x, c) ? '' : 'disabled title="You are not the teacher for this subject"'} inputmode="decimal"></td>`; }).join('')}</tr>`).join('');
   return head + teacherNote(subs, c) + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))} · ${esc(label)}</b><span class="muted">Class size: ${rows.length}</span><span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}</tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 3}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div></div>`;
@@ -1895,7 +1895,7 @@ PAGE_FN.mymarks = async () => {
   const body = rows.map(r => { const m = getM(r), g = m === 'AB' || m === null ? null : gradeOf(m, sc);
     return `<tr data-id="${r.id}"><td class="n">${r.sn ?? ''}</td><td><b>${esc(r.surname)}</b> ${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td><td class="n"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3"></td><td data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</td></tr>`; }).join('');
   return head + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
-  ${asm ? '' : `<span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span>`}<span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><div style="flex:1"></div>
+  ${asm ? '' : `<span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span>`}<span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
   ${asm ? '<span class="muted">Saves automatically. No submission needed for this assessment.</span>' : locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : '<button class="btn gold" id="mySubmit">Submit marks to administrator</button>'}<span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th><th class="n">${esc(sel.name)} · ${esc(classLabel(c))} (0–100 or AB)</th><th>GRADE</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="muted center">No learners in this class yet.</td></tr>'}</tbody></table></div></div>` + claimCard();
 };
