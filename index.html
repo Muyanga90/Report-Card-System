@@ -1620,11 +1620,41 @@ PAGE_FN.staff = async () => {
 };
 PAGE_AFTER.staff = el => {
   if (can('edit_subjects')) {
-    el.insertAdjacentHTML('beforeend', `<div class="card noprint"><h2>School subject list</h2><p class="muted">Added by the head teacher or administrator. One subject per line (commas also work). Only these subjects can be chosen for a class.</p><textarea id="subList" style="min-height:180px">${esc(subjectList().join('\n'))}</textarea><button class="btn gold" id="saveList">Save subject list</button></div>`);
-    $('#saveList', el).onclick = () => guard(async () => {
-      const list = [...new Set($('#subList', el).value.split(/[\n,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
-      await DB.update('schools', S.school.id, { subject_list: list });
-      S.school.subject_list = list; toast('Subject list saved'); route();
+    const U = n => String(n || '').trim().toUpperCase(), usage = n => S.subjects.filter(x => U(x.name) === n);
+    const rowsH = subjectList().map((n, i) => `<tr><td class="n">${i + 1}</td><td><input class="in-y subnm" data-o="${esc(n)}" value="${esc(n)}" style="width:100%;min-width:150px"></td><td class="n">${usage(n).length}</td><td><button class="btn ghost sm" data-ren="${esc(n)}">Save name</button> <button class="btn danger sm" data-del="${esc(n)}">Delete</button></td></tr>`).join('');
+    el.insertAdjacentHTML('beforeend', `<div class="card noprint" id="subMgr"><h2>Manage subjects</h2><p class="muted">Add, rename or delete the subjects your school offers. Renaming changes the subject in every class. Deleting removes it from every class and deletes the marks already entered for it. After adding a subject, give it to a class in section B above.</p>
+    <div class="row" style="margin-bottom:10px"><input id="newSub" class="in-y" placeholder="New subject, e.g. GEOGRAPHY (several: separate with commas)" style="flex:1;min-width:200px"><button class="btn gold" id="addSub">Add subject</button></div>
+    <div class="tw"><table class="green"><thead><tr><th class="n">No.</th><th>SUBJECT NAME</th><th class="n">USED IN CLASSES</th><th></th></tr></thead><tbody>${rowsH || '<tr><td colspan="4" class="muted center">No subjects yet. Add the first one above.</td></tr>'}</tbody></table></div></div>`);
+    const mgr = $('#subMgr', el);
+    const refresh = async () => { await loadSchools(); const cur = S.schools.find(x => x.id === S.school.id); if (cur) S.school = cur; await loadSchoolData(); };
+    const saveList = async list => { await DB.update('schools', S.school.id, { subject_list: list }); S.school.subject_list = list; };
+    const purge = async (t, sid) => { if (LIVE) { const { error } = await sb.from(t).delete().eq('subject_id', sid); if (error) throw error; } else { const r = await DB.select(t, { subject_id: sid }); for (const x of r) await DB.remove(t, x.id); } };
+    const addNow = () => guard(async () => {
+      const add = $('#newSub', mgr).value.split(/[\n,;]+/).map(U).filter(Boolean); if (!add.length) return toast('Type a subject name first', true);
+      const list = [...new Set([...subjectList(), ...add])]; await saveList(list); toast(add.length > 1 ? add.length + ' subjects added' : 'Subject added'); route();
+    });
+    $('#addSub', mgr).onclick = addNow;
+    $('#newSub', mgr).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNow(); } };
+    mgr.addEventListener('click', e => {
+      const rb = e.target.closest('[data-ren]'), db = e.target.closest('[data-del]');
+      if (rb) guard(async () => {
+        const old = rb.dataset.ren, nw = U($$('.subnm', mgr).find(i => i.dataset.o === old).value);
+        if (!nw) return toast('A subject name cannot be empty', true); if (nw === old) return toast('The name has not changed');
+        if (subjectList().includes(nw)) return toast(nw + ' is already in the list', true);
+        const used = usage(old);
+        if (used.length && !await confirmBox(`Rename ${old} to ${nw}? It will change in ${used.length} class(es). Marks are kept.`, 'Rename')) return;
+        await saveList(subjectList().map(x => x === old ? nw : x));
+        for (const x of used) await DB.update('class_subjects', x.id, { name: nw });
+        await refresh(); S.school.subject_list = subjectList().map(x => x === old ? nw : x).filter((v, i, a) => a.indexOf(v) === i); toast('Subject renamed'); route();
+      });
+      if (db) guard(async () => {
+        const n = db.dataset.del, used = usage(n); let marks = 0;
+        for (const x of used) { try { marks += await DB.count('results', { subject_id: x.id }); } catch { } }
+        const warn = used.length ? ` It will be removed from ${used.length} class(es) and ${marks} mark(s) already entered for it will be deleted.${used.some(x => x.position === 1) ? ' It is subject 1 (the English position) in some class.' : ''}` : '';
+        if (!await confirmBox(`Delete ${n} from the school subject list?${warn} This cannot be undone.`, 'Delete subject')) return;
+        for (const x of used) { await purge('results', x.id); try { await purge('assessment_marks', x.id); } catch { } await DB.remove('class_subjects', x.id); }
+        await saveList(subjectList().filter(x => x !== n)); await refresh(); S.school.subject_list = subjectList().filter(x => x !== n); toast('Subject deleted'); route();
+      });
     });
   }
   const c = curClass(); if (!c) return;
