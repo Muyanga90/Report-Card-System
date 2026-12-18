@@ -163,6 +163,7 @@ input.mk.g5{background:#ffd9d6}input.mk.ab{background:#e4e8ee;color:var(--mute)}
 .muted{color:var(--mute)}.right{text-align:right}.center{text-align:center}.mt{margin-top:12px}
 @media(max-width:860px){#app{grid-template-columns:1fr}#side{position:fixed;top:59px;left:0;bottom:0;width:240px;z-index:30;transform:translateX(-100%);transition:.2s}#side.open{transform:none}#menuBtn{display:block}#top{grid-column:1}#main{padding:12px}.who{display:none}}
 @media print{
+  body.is-teacher *{display:none!important}
   body{background:#fff} body>*:not(#printArea){display:none!important} #printArea{display:block!important}
   .slip{border:2px solid #000;margin:0;max-width:none;box-shadow:none} .noprint{display:none!important}
   th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.slip h3{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -672,7 +673,7 @@ const confirmBox = (msg, ok = 'Yes, continue') => new Promise(res => {
 });
 const formData = el => { const o = {}; $$('[name]', el).forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim(); }); return o; };
 async function guard(fn) { try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } }
-function printHTML(html) { const p = $('#printArea'); p.innerHTML = html; applyTexts(p); setTimeout(() => window.print(), 80); }
+function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p); setTimeout(() => window.print(), 80); }
 
 /* ---------------- STATE ---------------- */
 const S = {
@@ -685,6 +686,7 @@ const isDO = () => role() === 'district_admin', isMin = () => role() === 'minist
 const pageOK = p => isOver() ? p.k === 'overview' : ((p.r.includes('*') || p.r.includes(role())) && !(role() === 'school_admin' && PAGE_PERM[p.k] && !can(PAGE_PERM[p.k])));
 const isSuper = () => role() === 'super_admin';
 const isAdmin = () => role() === 'super_admin' || role() === 'school_admin';
+const canDL = () => isAdmin(); /* only administrators may print / download results */
 const PERM_LIST = [['manage_classes', 'Add / edit / delete classes'], ['manage_learners', 'Add / edit / delete learners, upload class lists'], ['manage_marks', 'Edit any teacher\'s marks, lock / unlock'], ['edit_subjects', 'Edit subjects, teachers and school details'], ['edit_scale', 'Edit grading scale'], ['manage_users', 'Admin Desk: add / approve users, upload staff'], ['transfers', 'Transfer learners and print certificates'], ['edit_stamp', 'Set the official date stamp on report cards']];
 const DEFAULT_PERMS = { manage_classes: true, manage_learners: true, manage_marks: true, edit_subjects: true, edit_scale: true, manage_users: true, transfers: true, edit_stamp: true, edit_text: false };
 let PERMS = {};
@@ -1006,6 +1008,7 @@ function renderShell() {
   const sel = $('#schoolSel'); if (sel) sel.onchange = async () => { await guard(async () => { await setWorkingSchool(sel.value); route(); }); }; applyMedia(); applyMode();
 }
 async function route() {
+  document.body.classList.toggle('is-teacher', !!S.profile && role() === 'teacher' && /^#\/print/.test(location.hash));
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   if (/^parent($|\?)/.test(h)) return renderParentPortal();
   if (!S.profile) return renderPublic(h === 'home' ? '' : h.split('?')[0]);
@@ -1466,8 +1469,8 @@ PAGE_FN.print = async () => {
   const notReady = subjectsOf(c.id).some(s => !rows.some(r => r.marks[subjectsOf(c.id).indexOf(s)] !== null));
   return head + `<div class="card noprint"><div class="row"><span class="${notReady ? 'pill warn' : 'pill ok'}">${notReady ? 'NOT READY – some subjects have no marks yet' : 'READY TO PRINT'}</span><span class="muted">${rows.length} pages to print</span>
   <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<button class="btn ghost" id="ct_save">Save dates</button>' : '<span class="muted">Dates are set by the administration.</span>'}
-  <div style="flex:1"></div><button class="btn ghost" id="pSel">Print selected</button><button class="btn gold" id="pAll">Print whole class</button></div>
-  <div class="tw mt" style="max-height:200px"><table><tbody>${rows.map(r => `<tr><td style="width:30px"><input type="checkbox" class="pk" value="${r.id}"></td><td>${r.sn ?? ''}</td><td>${esc(r.name)}</td><td>${r.sex || ''}</td><td>Pos ${r.position}</td><td><button class="btn ghost sm" data-prev="${r.id}">Preview</button></td></tr>`).join('')}</tbody></table></div></div>
+  <div style="flex:1"></div>${canDL() ? '<button class="btn ghost" id="pSel">Print selected</button><button class="btn gold" id="pAll">Print whole class</button>' : '<span class="muted">View only. Printing and downloading are done by the administration; a parent downloads with the learner\'s access code.</span>'}</div>
+  <div class="tw mt" style="max-height:200px"><table><tbody>${rows.map(r => `<tr><td style="width:30px">${canDL() ? `<input type="checkbox" class="pk" value="${r.id}">` : ''}</td><td>${r.sn ?? ''}</td><td>${esc(r.name)}</td><td>${r.sex || ''}</td><td>Pos ${r.position}</td><td><button class="btn ghost sm" data-prev="${r.id}">Preview</button></td></tr>`).join('')}</tbody></table></div></div>
   ${can('edit_stamp') ? `<div class="card noprint"><h2>Official date stamp</h2><p class="muted">The stamp is added automatically to <b>every</b> report form of this school (printing and the parent download). The automatic stamp shows the <b>Date issued</b> set above.</p>
   <div class="row"><label class="field chk" style="margin:0"><input type="checkbox" id="stOn" ${S.stamp && S.stamp.on ? 'checked' : ''}> Show stamp on report forms</label>
   <select id="stMode"><option value="auto" ${!S.stamp || S.stamp.mode !== 'image' ? 'selected' : ''}>Automatic date stamp</option><option value="image" ${S.stamp && S.stamp.mode === 'image' ? 'selected' : ''}>My own stamp image</option></select>
@@ -1488,8 +1491,8 @@ PAGE_AFTER.print = el => {
   } const rows = computedClass(c.id); const ct = () => classTermOf(c.id, S.ctx.term, S.ctx.year);
   if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { const [r] = await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
   el.addEventListener('click', e => { const b = e.target.closest('[data-prev]'); if (b) $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === b.dataset.prev), rows, ct()); });
-  $('#pAll', el).onclick = () => printHTML(rows.map(r => slipFor(c, r, rows, ct())).join(''));
-  $('#pSel', el).onclick = () => { const ids = $$('.pk:checked', el).map(x => x.value); if (!ids.length) return toast('Tick at least one learner', true); printHTML(rows.filter(r => ids.includes(r.id)).map(r => slipFor(c, r, rows, ct())).join('')); };
+  if ($('#pAll', el)) $('#pAll', el).onclick = () => printHTML(rows.map(r => slipFor(c, r, rows, ct())).join(''));
+  if ($('#pSel', el)) $('#pSel', el).onclick = () => { const ids = $$('.pk:checked', el).map(x => x.value); if (!ids.length) return toast('Tick at least one learner', true); printHTML(rows.filter(r => ids.includes(r.id)).map(r => slipFor(c, r, rows, ct())).join('')); };
 };
 
 /* ============ RESULTS ANALYSIS ============ */
@@ -1522,13 +1525,13 @@ PAGE_FN.ranking = async () => {
 
 /* ============ MARK SCHEDULE ============ */
 PAGE_FN.schedule = async () => {
-  const c = curClass(); const head = pageHead('Mark Schedule', 'Every learner and every mark on one sheet.', printBtn() + '<button class="btn ghost" id="csvSched">Download CSV</button>') + ctxBar(); if (!c) return head + needClass();
+  const c = curClass(); const head = pageHead('Mark Schedule', 'Every learner and every mark on one sheet.', printBtn() + (canDL() ? '<button class="btn ghost" id="csvSched">Download CSV</button>' : '')) + ctxBar(); if (!c) return head + needClass();
   const rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
   return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>MARK SCHEDULE · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year}</b> · Class teacher: ${esc(staffName(c.class_teacher_id))}</p>
   <div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>SURNAME</th><th>FORENAME(S)</th><th class="n">SEX</th>${subs.map(s => `<th class="n">${esc(s.name)}</th>`).join('')}<th class="n">TOTAL</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>STATUS</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td class="n">${r.sn ?? ''}</td><td>${esc(r.surname)}</td><td>${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${r.marks.map(m => `<td class="n ${m !== 'AB' && gradeOf(m, scaleArr()) === 5 ? 'g5' : ''}">${m ?? ''}</td>`).join('')}<td class="n">${r.total}</td>${f3 ? `<td class="n">${ptsShow(r.points)}</td>` : ''}<td class="n">${r.position}</td><td>${r.achieved ? RES_OK : RES_NO}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
-PAGE_AFTER.schedule = () => { const b = $('#csvSched'); if (!b) return; b.onclick = () => { const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
+PAGE_AFTER.schedule = () => { const b = $('#csvSched'); if (!b) return; b.onclick = () => { if (!canDL()) return toast('Only administrators can download results', true); const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
   const lines = [['SN', 'Surname', 'Forenames', 'Sex', ...subs.map(s => s.name), 'Total', ...(f3 ? ['Points'] : []), 'Position', 'Status'].map(csvCell).join(',')];
   rows.forEach(r => lines.push([r.sn, r.surname, r.forenames, r.sex, ...r.marks.map(m => m ?? ''), r.total, ...(f3 ? [ptsShow(r.points)] : []), r.position, r.achieved ? RES_OK : RES_NO].map(csvCell).join(',')));
   download(`mark-schedule-${classLabel(c).replace(/\s+/g, '-')}-T${S.ctx.term}-${S.ctx.year}.csv`, lines.join('\n')); }; };
