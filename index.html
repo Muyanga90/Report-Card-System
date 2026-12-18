@@ -123,6 +123,15 @@ table.entry td{padding:2px 3px}table.entry input.mk{width:56px;text-align:center
 table.entry input.mk[disabled]{background:#eef1f5;color:#8a94a2}
 .g1{color:#1b5e20}.g2{color:#2e7d32}.g3{color:#33691e}.g4{color:#8a6100}.g5{color:var(--red)}
 input.mk.g5{background:#ffd9d6}input.mk.ab{background:#e4e8ee;color:var(--mute)}
+/* Departments */
+.dp-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:flex-start}.dp-h h2{margin:0 0 2px}
+.dp-sec{margin-top:14px}.dp-sec>b{display:block;margin-bottom:6px;color:var(--navy)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip input{margin:0}.dp-sec table select{min-width:150px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--blue-l);color:var(--navy);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600}
+.chip.cl{background:var(--cream);border:1px solid var(--line)}.chip.has-x{padding-right:5px}
+.chip button{border:0;background:rgba(0,0,0,.14);color:inherit;width:20px;height:20px;border-radius:50%;line-height:1;cursor:pointer;font-size:14px;padding:0}
+.dp-add{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dp-add select,.dp-add input{flex:1;min-width:170px}
+.dp-new{display:flex;flex-wrap:wrap;gap:8px}.dp-new input{flex:1;min-width:200px}
 /* My Marks: learner cards (name on top, sex on the right, mark box right below) */
 .lcs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
 .lc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px 14px;box-shadow:0 1px 4px rgba(20,30,50,.08)}
@@ -715,13 +724,39 @@ const listed = n => !subjectList().length || subjectList().includes(String(n || 
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
-const claimChoices = () => { const out = [], me = S.profile && S.profile.id;
+/* ---- departments: teacher membership (max 2) and department-restricted subject claiming ---- */
+const MAX_DEPTS = 2;
+const U0 = n => String(n || '').trim().toUpperCase();
+const myDepts = tid => ((S.deptMem || {})[tid || (S.profile && S.profile.id)]) || [];
+async function saveMember(tid, ids) {
+  await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.member', detail: JSON.stringify({ v: 1, teacher_id: tid, depts: ids }), at: new Date().toISOString() });
+  S.deptMem = S.deptMem || {}; S.deptMem[tid] = ids;
+}
+const deptScope = () => { const ds = S.depts || []; if (!ds.length) return null; const m = myDepts(); return ds.filter(d => m.includes(d.id)); };
+const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const mine = myDepts();
+  return `<div class="card noprint"><h2>My departments</h2><p class="muted" style="margin-top:0">Tick the department you belong to. If you belong to two departments (for example Mathematics and Social Sciences), tick both. Maximum ${MAX_DEPTS}.</p><div class="chips" id="myDeptBox">${ds.map(d => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-dpk="${d.id}" ${mine.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn gold" id="myDeptSave">Save my departments</button></div></div>`; };
+const claimChoices = did => { const out = [], sc = deptScope(), use = sc ? (did ? sc.filter(d => d.id === did) : sc) : null;
+  const ok = (c, n) => !use || use.some(d => d.subjects.some(x => U0(x) === U0(n)) && (!d.classes.length || d.classes.includes(c.id)));
   S.classes.forEach(c => { const have = S.subjects.filter(x => x.class_id === c.id);
-    have.forEach(x => { if (!x.teacher_id && listed(x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}${x.teacher_id ? ' (now ' + (staffName(x.teacher_id) || 'another teacher') + ')' : ''}` }); });
+    have.forEach(x => { if (!x.teacher_id && listed(x.name) && ok(c, x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}` }); });
     const used = new Set(have.map(x => x.position)); let free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !used.has(n));
-    subjectList().filter(n => !have.some(x => String(x.name).trim().toUpperCase() === n)).forEach(n => { if (free.length) out.push({ v: 'n:' + c.id + ':' + n, t: `${classLabel(c)} — ${n}` }); }); });
+    subjectList().filter(n => !have.some(x => U0(x.name) === n) && ok(c, n)).forEach(n => { if (free.length) out.push({ v: 'n:' + c.id + ':' + n, t: `${classLabel(c)} — ${n}` }); }); });
   return out; };
-const claimCard = () => { if (role() !== 'teacher') return ''; const ch = claimChoices(); return `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${ch.length ? `<div class="row"><select id="claimSel">${ch.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div><p class="muted">Choose any class and subject from your school's subject list.</p>` : '<p class="muted">No subjects are available. Ask your head teacher or administrator to add subjects to the school subject list.</p>'}</div>`; };
+const claimCard = () => { if (role() !== 'teacher') return ''; const sc = deptScope(), pick = deptPickCard();
+  if (sc && !sc.length) return pick + `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}<p class="muted">Choose your department above and save. Then you can pick the subjects and classes you will record from it.</p></div>`;
+  const did = sc && sc.some(d => d.id === S._claimDept) ? S._claimDept : '', ch = claimChoices(did);
+  const dsel = sc && sc.length > 1 ? `<div class="field"><label>Department</label><select id="claimDept"><option value="">All my departments</option>${sc.map(d => `<option value="${d.id}" ${d.id === did ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>` : '';
+  const note = sc ? `Showing the subjects and classes in ${(did ? sc.filter(d => d.id === did) : sc).map(d => esc(d.name)).join(' and ')}.` : 'Choose any class and subject from your school\'s subject list.';
+  const none = sc ? 'No open subjects here yet. Ask your administrator to add subjects and classes to this department.' : 'No subjects are available. Ask your head teacher or administrator to add subjects to the school subject list.';
+  return pick + `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${dsel}${ch.length ? `<div class="row"><select id="claimSel">${ch.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div><p class="muted">${note}</p>` : `<p class="muted">${none}</p>`}</div>`; };
+document.addEventListener('change', e => { const t = e.target;
+  if (t.matches && t.matches('[data-dpk]')) { if (t.closest('#myDeptBox').querySelectorAll('[data-dpk]:checked').length > MAX_DEPTS) { t.checked = false; toast(`You can belong to at most ${MAX_DEPTS} departments`, true); } return; }
+  if (t.id === 'claimDept') { S._claimDept = t.value; route(); } });
+document.addEventListener('click', e => { if (!e.target.closest('#myDeptSave')) return;
+  guard(async () => { const ids = [...$$('#myDeptBox [data-dpk]:checked')].map(x => x.dataset.dpk);
+    if (!ids.length) return toast('Choose at least one department', true);
+    if (ids.length > MAX_DEPTS) return toast(`You can belong to at most ${MAX_DEPTS} departments`, true);
+    await saveMember(S.profile.id, ids); if (!ids.includes(S._claimDept)) S._claimDept = ''; toast('Departments saved'); route(); }); });
 document.addEventListener('click', e => {
   const rel = e.target.closest('[data-release]');
   if (rel) { e.preventDefault(); const id = rel.dataset.release; guard(async () => {
@@ -731,7 +766,7 @@ document.addEventListener('click', e => {
     await loadSchoolData(); toast('Subject removed'); route(); }); return; }
   if (!e.target.closest('#claimBtn')) return;
   guard(async () => {
-    const v = $('#claimSel').value, me = S.profile.id;
+    const v = $('#claimSel').value, me = S.profile.id; if (!v) return toast('Choose a subject first', true);
     if (v.startsWith('n:')) { const [, cid, ...nm] = v.split(':'); const name = nm.join(':'); const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)); const pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n));
       await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: me }, 'class_id,position'); }
     else { const id = v.slice(2); const cur = S.subjects.find(x => x.id === id);
@@ -1014,6 +1049,7 @@ const PAGES = [
   { g: 'School set-up' },
   { k: 'classes', t: 'Classes', i: 'book', r: ['*'] },
   { k: 'staff', t: 'Staff & Subjects', i: 'users', r: ['*'] },
+  { k: 'departments', t: 'Departments', i: 'list', r: ['*'] },
   { k: 'scale', t: 'Grading Scale', i: 'scale', r: ['*'] },
   { g: 'Parents & learners' },
   { k: 'parents', t: 'Parent Contacts', i: 'phone', r: ['super_admin', 'school_admin'] },
@@ -1739,9 +1775,11 @@ const zmNet = d => { const x = String(d).replace(/^260/, '').slice(0, 2); for (c
 const normPhone = (p, cc) => { let d = String(p || '').replace(/\D/g, ''); if (!d) return ''; if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = cc + d.slice(1); else if (!d.startsWith(cc) && d.length <= 9) d = cc + d; if (cc === '260' && !(d.length === 12 && d.startsWith('260') && zmNet(d))) return ''; return d; };
 PAGE_FN.parents = async () => {
   const c = curClass(); const head = pageHead('Parent Contacts', 'WhatsApp, SMS, email and private access codes for parents / guardians.', '<button class="btn gold" id="sendAll">Send results to all parents (WhatsApp + Email)</button><button class="btn ghost" id="csvPar">Download codes (CSV)</button>') + ctxBar(); if (!c) return head + needClass();
-  for (const l of learnersOf(c.id).filter(x => !x.access_code)) {
+  /* Missing access codes are created once, 20 at a time in parallel (one learner after another made this page very slow) */
+  const miss = learnersOf(c.id).filter(x => !x.access_code);
+  for (let i = 0; i < miss.length; i += 20) await Promise.all(miss.slice(i, i + 20).map(async l => {
     try { const saved = await DB.update('learners', l.id, { access_code: newAccessCode(l.sn) }); if (saved) l.access_code = saved.access_code; } catch (e) { console.warn('Access code not saved', e); }
-  }
+  }));
   const cc = lsGet('lme_cc', '260'), msg = lsGet('lme_msg_pdf', DEFAULT_MSG);
   return head + `<div class="card noprint"><div class="grid2"><div class="field"><label>Country code (Zambia: 260, for +260)</label><input id="ccIn" value="${esc(cc)}"></div><div class="field"><label>Parent portal link (give this to parents)</label><input readonly value="${esc(portalLink())}" onclick="this.select()"></div></div>
   <div class="field"><label>Message template — use {name} {code} {link} {school} {term} {year} {result} {position} {size} {marks}</label><textarea id="msgIn">${esc(msg)}</textarea></div><div class="field"><label>Send WhatsApp from</label><select id="waMode">${optList([['own', 'My own WhatsApp (any type, I press Send)'], ['auto', 'Automatic (needs WhatsApp Business Platform)']], lsGet('lme_wamode', 'own'))}</select></div><div class="field"><label>Write emails in</label><select id="mailApp">${optList([['gmail', 'Gmail'], ['yahoo', 'Yahoo Mail'], ['app', 'Email app on this device']], lsGet('lme_mail', 'gmail'))}</select></div><p class="muted" style="margin:0">Parents see only their own child's result slip after typing the private access code, and can download it as a PDF or CSV. Ask learners' guardians for phone numbers via <b>Results Entry → Edit</b>.</p></div>
@@ -1924,7 +1962,7 @@ PAGE_AFTER.overview = () => {
 /* ============ TEACHER ENTRY: LOCKS, MY MARKS, TEACHER MONITOR ============ */
 /* Submissions/unlocks and entry activity are stored in the existing audit_log table (no new tables needed). */
 const lockKey = (sid, t, y) => `${sid}|${t}|${y}`;
-const logDetail = l => { if (!/^marks\.(submit|unlock)$/.test(l.action)) return l.detail || ''; const p = String(l.detail || '').split('|'); return `${p.slice(3).join('|')} · T${p[1]} ${p[2]}`; };
+const logDetail = l => { if (l.action === 'dept.config') return 'Department set-up changed'; if (l.action === 'dept.member') return 'Teacher department membership changed'; if (!/^marks\.(submit|unlock)$/.test(l.action)) return l.detail || ''; const p = String(l.detail || '').split('|'); return `${p.slice(3).join('|')} · T${p[1]} ${p[2]}`; };
 function buildLocks() {
   S.locks = new Map();
   (S.activity || []).filter(a => a.action === 'marks.submit' || a.action === 'marks.unlock').sort((a, b) => String(a.at).localeCompare(String(b.at)))
@@ -1940,7 +1978,7 @@ function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) 
 
 /* --- My Marks: a teacher enters results for one of their own class-subjects --- */
 PAGE_FN.mymarks = async () => {
-  await loadLocks();
+  await loadLocks(); await loadDepts();
   try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = cl; S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
   const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
@@ -2014,6 +2052,101 @@ PAGE_AFTER.monitor = el => { liveMonitorOpen();
     if (u && await confirmBox('Unlock this subject so the teacher can change marks again?', 'Unlock')) set(u.dataset.unlock, 'marks.unlock', 'Unlocked');
     if (l && await confirmBox('Lock this subject? The teacher will not be able to change marks.', 'Lock')) set(l.dataset.lock, 'marks.submit', 'Locked'); });
   $('#csvMon', el).onclick = () => { const L = [['Teacher', 'Class', 'Subject', 'Term', 'Year', 'Entered', 'Learners', 'Status']]; assignments().forEach(x => L.push([staffName(x.s.teacher_id), classLabel(x.c), x.s.name, S.ctx.term, S.ctx.year, x.done, x.total, x.status])); download(`teacher-monitor-T${S.ctx.term}-${S.ctx.year}.csv`, L.map(r => r.map(csvCell).join(',')).join('\n')); };
+};
+
+
+/* ============ DEPARTMENTS ============
+   Departments (with their subjects, classes and head) are kept as one small record in the existing audit_log table, so no new database table is needed. */
+const dpId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+async function loadDepts() {
+  try {
+    const r = (await DB.select('audit_log', { school_id: S.school.id, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))), last = r[r.length - 1];
+    S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : [];
+  } catch { S.depts = S.depts || []; }
+  S.depts.forEach(d => { d.subjects = d.subjects || []; d.classes = d.classes || []; });
+  S.deptMem = {};
+  try {
+    (await DB.select('audit_log', { school_id: S.school.id, action: 'dept.member' })).sort((a, b) => String(a.at).localeCompare(String(b.at)))
+      .forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
+  } catch { }
+  const ids = new Set(S.depts.map(d => d.id)); Object.keys(S.deptMem).forEach(k => { S.deptMem[k] = S.deptMem[k].filter(i => ids.has(i)); });
+}
+async function saveDepts() { await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: S.depts }), at: new Date().toISOString() }); }
+PAGE_FN.departments = async () => {
+  await loadDepts(); try { await loadAllResults(); } catch { }
+  const adm = isAdmin(), ed = adm && can('edit_subjects'), U = n => String(n || '').trim().toUpperCase();
+  const allSubs = [...new Set([...subjectList(), ...S.subjects.map(x => U(x.name))].filter(Boolean))].sort();
+  const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
+  const A = assignments(), teachers = S.staff.filter(p => p.active && p.role === 'teacher'), tn = p => p.full_name || p.email;
+  const dName = id => (S.depts.find(x => x.id === id) || {}).name;
+  const other = (v, me) => S.depts.find(d => d.id !== me && d.subjects.includes(v));
+  const card = d => {
+    const cls = d.classes.map(id => S.classes.find(c => c.id === id)).filter(Boolean), learners = cls.reduce((n, c) => n + learnersOf(c.id).length, 0);
+    const mem = teachers.filter(p => myDepts(p.id).includes(d.id));
+    const rows = (d.classes.length || d.subjects.length) ? A.filter(x => (!d.classes.length || d.classes.includes(x.c.id)) && (!d.subjects.length || d.subjects.includes(U(x.s.name)))).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
+    const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
+    const clsOpts = clsAll.filter(c => !d.classes.includes(c.id)).map(c => [c.id, classLabel(c)]);
+    const memOpts = teachers.filter(p => !mem.includes(p) && myDepts(p.id).length < MAX_DEPTS).map(p => [p.id, tn(p) + (myDepts(p.id).length ? ' (also in ' + myDepts(p.id).map(dName).filter(Boolean).join(', ') + ')' : '')]);
+    const tOpts = cur => optList(mem.map(p => [p.id, tn(p)]).concat(cur && !mem.some(p => p.id === cur) ? [[cur, (staffName(cur) || 'Teacher') + ' (not in this department)']] : []), cur, '— none —');
+    const aCls = d.classes.length ? cls : clsAll;
+    return `<div class="card dp" data-d="${d.id}">
+    <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${cls.length} class(es) · ${learners} learners · ${d.subjects.length} subject(s) · ${mem.length} teacher(s)</div></div>
+    ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${teacherOpts(d.head)}</select>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${adm ? 'has-x' : ''}">${esc(tn(p))}${adm ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department when they sign in, or you can add them here.</span>'}</div>
+    ${adm ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm ? 'has-x' : ''}">${esc(n)}${adm ? `<button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
+    ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">Add subject</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Classes in this department</b><div class="chips">${cls.map(c => `<span class="chip cl ${adm ? 'has-x' : ''}">${esc(classLabel(c))}${adm ? `<button data-act="rmcls" data-v="${c.id}" aria-label="Remove ${esc(classLabel(c))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No classes yet (teachers can then pick any class).</span>'}</div>
+    ${adm ? `<div class="dp-add noprint"><select data-pick="cls">${optList(clsOpts, '', '— choose a class —')}</select><button class="btn gold sm" data-act="addcls">Add class</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Subject allocations</b>
+    ${rows.length ? `<div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th>CLASS</th><th>TEACHER</th><th class="n">MARKS ENTERED</th><th>STATUS</th>${ed ? '<th class="noprint"></th>' : ''}</tr></thead><tbody>${rows.map(x => `<tr data-sid="${x.s.id}"><td><b>${esc(x.s.name)}</b></td><td>${esc(classLabel(x.c))}</td><td>${ed ? `<select data-act="alloc-t">${tOpts(x.s.teacher_id)}</select>` : (esc(staffName(x.s.teacher_id)) || '—')}</td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td>${ed ? `<td class="noprint">${x.s.teacher_id ? '<button class="btn danger sm" data-act="alloc-rm">Remove</button>' : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No allocations yet.</p>'}
+    ${ed ? (d.subjects.length && mem.length ? `<div class="dp-add noprint"><select data-pick="asub">${optList(d.subjects.map(n => [n, n]), '', '— subject —')}</select><select data-pick="acls">${optList(aCls.map(c => [c.id, classLabel(c)]), '', '— class —')}</select><select data-pick="atch">${optList(mem.map(p => [p.id, tn(p)]), '', '— teacher —')}</select><button class="btn gold sm" data-act="alloc-add">Add allocation</button></div>` : '<p class="muted noprint" style="margin:6px 0 0">Add at least one subject and one teacher to this department to create allocations.</p>') : ''}</div>
+    </div>`;
+  };
+  const freeSubs = allSubs.filter(n => !S.depts.some(d => d.subjects.includes(n))), freeCls = clsAll.filter(c => !S.depts.some(d => d.classes.includes(c.id))), noDept = teachers.filter(p => !myDepts(p.id).length);
+  return pageHead('Departments', `${esc(S.school.name)} · departments, their teachers, subjects, classes and allocations`) +
+    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
+    (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers, subjects and classes.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
+    (S.depts.length && (freeSubs.length || freeCls.length || (adm && noDept.length)) ? `<div class="card"><h2>Not in a department yet</h2>${freeSubs.length ? `<div class="dp-sec" style="margin-top:0"><b>Subjects (teachers cannot pick these until added to a department)</b><div class="chips">${freeSubs.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div></div>` : ''}${freeCls.length ? `<div class="dp-sec"><b>Classes</b><div class="chips">${freeCls.map(c => `<span class="chip cl">${esc(classLabel(c))}</span>`).join('')}</div></div>` : ''}${adm && noDept.length ? `<div class="dp-sec"><b>Teachers who have not chosen a department</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div>` : ''}</div>` : '');
+};
+PAGE_AFTER.departments = el => {
+  if (!isAdmin()) return;
+  const U = n => String(n || '').trim().toUpperCase(), ed = isAdmin() && can('edit_subjects');
+  const commit = msg => guard(async () => { try { await saveDepts(); } catch (e) { await loadDepts(); throw e; } toast(msg); route(); });
+  const run = (msg, fn) => guard(async () => { await fn(); toast(msg); route(); });
+  const add = $('#dpAdd', el), nm = $('#dpName', el);
+  const addDept = () => { const n = nm.value.trim(); if (!n) return toast('Type the department name first', true); if (S.depts.some(d => U(d.name) === U(n))) return toast('That department already exists', true); S.depts.push({ id: dpId(), name: n, head: '', subjects: [], classes: [] }); commit('Department added'); };
+  add.onclick = addDept; nm.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addDept(); } };
+  const dOf = t => S.depts.find(d => d.id === t.closest('.dp').dataset.d);
+  const allocate = async (cid, name, tid) => {
+    const ex = S.subjects.find(x => x.class_id === cid && U(x.name) === U(name));
+    if (ex) await DB.update('class_subjects', ex.id, { teacher_id: tid || null });
+    else { const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)), pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n)); if (!pos) throw new Error('This class already has 9 subjects.'); await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: tid || null }, 'class_id,position'); }
+    await loadSchoolData();
+  };
+  el.addEventListener('change', e => {
+    const h = e.target.closest('[data-act="hod"]'); if (h && el.contains(h)) { const d = dOf(h); if (d) { d.head = h.value; commit('Head of department saved'); } return; }
+    const t = e.target.closest('[data-act="alloc-t"]'); if (t && el.contains(t) && ed) { const sid = t.closest('tr').dataset.sid; run(t.value ? 'Teacher allocated' : 'Allocation removed', async () => { await DB.update('class_subjects', sid, { teacher_id: t.value || null }); await loadSchoolData(); }); }
+  });
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || !b.closest('.dp')) return; const d = dOf(b), act = b.dataset.act; if (!d) return;
+    const pick = k => $(`[data-pick="${k}"]`, b.closest('.dp')).value;
+    if (act === 'ren') { const n = (prompt('Department name', d.name) || '').trim(); if (!n || n === d.name) return; if (S.depts.some(x => x !== d && U(x.name) === U(n))) return toast('That name is already used', true); d.name = n; return commit('Department renamed'); }
+    if (act === 'rmdept') { if (!await confirmBox(`Remove the ${d.name} department? Its teachers, subjects and classes are not deleted, they just stop belonging to it.`, 'Remove department')) return; S.depts = S.depts.filter(x => x !== d); return commit('Department removed'); }
+    if (act === 'addmem') { const tid = pick('mem'); if (!tid) return toast('Choose a teacher first', true); const cur = myDepts(tid); if (cur.length >= MAX_DEPTS) return toast(`That teacher is already in ${MAX_DEPTS} departments`, true); return run('Teacher added to ' + d.name, () => saveMember(tid, [...cur, d.id])); }
+    if (act === 'rmmem') { const tid = b.dataset.v; return run('Teacher removed from ' + d.name, () => saveMember(tid, myDepts(tid).filter(x => x !== d.id))); }
+    if (act === 'addsub' || act === 'addcls') {
+      const kind = act === 'addsub' ? 'subjects' : 'classes', v = pick(act === 'addsub' ? 'sub' : 'cls');
+      if (!v) return toast(act === 'addsub' ? 'Choose a subject first' : 'Choose a class first', true);
+      const o = kind === 'subjects' ? S.depts.find(x => x !== d && x.subjects.includes(v)) : null; if (o) o.subjects = o.subjects.filter(x => x !== v);
+      d[kind].push(v); return commit(o ? `Moved from ${o.name} to ${d.name}` : 'Added to ' + d.name);
+    }
+    if (act === 'rmsub') { d.subjects = d.subjects.filter(x => x !== b.dataset.v); return commit('Subject removed from ' + d.name); }
+    if (act === 'rmcls') { d.classes = d.classes.filter(x => x !== b.dataset.v); return commit('Class removed from ' + d.name); }
+    if (act === 'alloc-add' && ed) { const sub = pick('asub'), cid = pick('acls'), tid = pick('atch'); if (!sub || !cid || !tid) return toast('Choose a subject, a class and a teacher', true); return run('Allocation added', () => allocate(cid, sub, tid)); }
+    if (act === 'alloc-rm' && ed) { const sid = b.closest('tr').dataset.sid; if (!await confirmBox('Remove this teacher from the subject? Marks already entered are kept.', 'Remove')) return; return run('Allocation removed', async () => { await DB.update('class_subjects', sid, { teacher_id: null }); await loadSchoolData(); }); }
+  });
 };
 
 /* ============ LIVE TEACHER PRESENCE (Supabase Realtime: online / entering now / stopped entering + exact location) ============
