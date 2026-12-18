@@ -2087,6 +2087,7 @@ PAGE_FN.departments = async () => {
   const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
   const A = assignments(), teachers = S.staff.filter(p => p.active && p.role === 'teacher'), tn = p => p.full_name || p.email;
   const dName = id => (S.depts.find(x => x.id === id) || {}).name;
+  const dl = p => myDepts(p.id).map(dName).filter(Boolean).join(', ');
   const other = (v, me) => S.depts.find(d => d.id !== me && d.subjects.includes(v));
   const card = d => {
     const cls = d.classes.map(id => S.classes.find(c => c.id === id)).filter(Boolean), learners = cls.reduce((n, c) => n + learnersOf(c.id).length, 0);
@@ -2095,13 +2096,13 @@ PAGE_FN.departments = async () => {
     const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
     const clsOpts = clsAll.filter(c => !d.classes.includes(c.id)).map(c => [c.id, classLabel(c)]);
     const memOpts = teachers.filter(p => !mem.includes(p) && myDepts(p.id).length < MAX_DEPTS).map(p => [p.id, tn(p) + (myDepts(p.id).length ? ' (also in ' + myDepts(p.id).map(dName).filter(Boolean).join(', ') + ')' : '')]);
-    const tOpts = cur => optList(mem.map(p => [p.id, tn(p)]).concat(cur && !mem.some(p => p.id === cur) ? [[cur, (staffName(cur) || 'Teacher') + ' (not in this department)']] : []), cur, '— none —');
+    const tOpts = cur => optList(mem.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]).concat(cur && !mem.some(p => p.id === cur) ? [[cur, (staffName(cur) || 'Teacher') + ' (not in this department)']] : []), cur, '— none —');
     const aCls = d.classes.length ? cls : clsAll;
     return `<div class="card dp" data-d="${d.id}">
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${cls.length} class(es) · ${learners} learners · ${d.subjects.length} subject(s) · ${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${teacherOpts(d.head)}</select>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
-    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${adm ? 'has-x' : ''}">${esc(tn(p))}${adm ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department when they sign in, or you can add them here.</span>'}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${adm ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${adm ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department when they sign in, or you can add them here.</span>'}</div>
     ${adm ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm ? 'has-x' : ''}">${esc(n)}${adm ? `<button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
     ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">Add subject</button></div>` : ''}</div>
@@ -2109,7 +2110,7 @@ PAGE_FN.departments = async () => {
     ${adm ? `<div class="dp-add noprint"><select data-pick="cls">${optList(clsOpts, '', '— choose a class —')}</select><button class="btn gold sm" data-act="addcls">Add class</button></div>` : ''}</div>
     <div class="dp-sec"><b>Subject allocations</b>
     ${rows.length ? `<div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th>CLASS</th><th>TEACHER</th><th class="n">MARKS ENTERED</th><th>STATUS</th>${ed ? '<th class="noprint"></th>' : ''}</tr></thead><tbody>${rows.map(x => `<tr data-sid="${x.s.id}"><td><b>${esc(x.s.name)}</b></td><td>${esc(classLabel(x.c))}</td><td>${ed ? `<select data-act="alloc-t">${tOpts(x.s.teacher_id)}</select>` : (esc(staffName(x.s.teacher_id)) || '—')}</td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td>${ed ? `<td class="noprint">${x.s.teacher_id ? '<button class="btn danger sm" data-act="alloc-rm">Remove</button>' : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No allocations yet.</p>'}
-    ${ed ? (d.subjects.length && mem.length ? `<div class="dp-add noprint"><select data-pick="asub">${optList(d.subjects.map(n => [n, n]), '', '— subject —')}</select><select data-pick="acls">${optList(aCls.map(c => [c.id, classLabel(c)]), '', '— class —')}</select><select data-pick="atch">${optList(mem.map(p => [p.id, tn(p)]), '', '— teacher —')}</select><button class="btn gold sm" data-act="alloc-add">Add allocation</button></div>` : '<p class="muted noprint" style="margin:6px 0 0">Add at least one subject and one teacher to this department to create allocations.</p>') : ''}</div>
+    ${ed ? (d.subjects.length && mem.length ? `<div class="dp-add noprint"><select data-pick="asub">${optList(d.subjects.map(n => [n, n]), '', '— subject —')}</select><select data-pick="acls">${optList(aCls.map(c => [c.id, classLabel(c)]), '', '— class —')}</select><select data-pick="atch">${optList(mem.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), '', '— teacher —')}</select><button class="btn gold sm" data-act="alloc-add">Add allocation</button></div>` : '<p class="muted noprint" style="margin:6px 0 0">Add at least one subject and one teacher to this department to create allocations.</p>') : ''}</div>
     </div>`;
   };
   const freeSubs = allSubs.filter(n => !S.depts.some(d => d.subjects.includes(n))), freeCls = clsAll.filter(c => !S.depts.some(d => d.classes.includes(c.id))), noDept = teachers.filter(p => !myDepts(p.id).length);
