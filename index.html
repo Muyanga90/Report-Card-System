@@ -702,7 +702,13 @@ const listed = n => !subjectList().length || subjectList().includes(String(n || 
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
-const claimCard = () => role() !== 'teacher' ? '' : `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${openSubjects().length ? `<div class="row"><select id="claimSel">${openSubjects().map(s => `<option value="${s.id}">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div>` : '<p class="muted">No subjects are waiting for a teacher. Ask your head teacher or administrator.</p>'}</div>`;
+const claimChoices = () => { const out = [], me = S.profile && S.profile.id;
+  S.classes.forEach(c => { const have = S.subjects.filter(x => x.class_id === c.id);
+    have.forEach(x => { if (x.teacher_id !== me && listed(x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}${x.teacher_id ? ' (now ' + (staffName(x.teacher_id) || 'another teacher') + ')' : ''}` }); });
+    const used = new Set(have.map(x => x.position)); let free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !used.has(n));
+    subjectList().filter(n => !have.some(x => String(x.name).trim().toUpperCase() === n)).forEach(n => { if (free.length) out.push({ v: 'n:' + c.id + ':' + n, t: `${classLabel(c)} — ${n}` }); }); });
+  return out; };
+const claimCard = () => { if (role() !== 'teacher') return ''; const ch = claimChoices(); return `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${ch.length ? `<div class="row"><select id="claimSel">${ch.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div><p class="muted">Choose any class and subject from your school's subject list.</p>` : '<p class="muted">No subjects are available. Ask your head teacher or administrator to add subjects to the school subject list.</p>'}</div>`; };
 document.addEventListener('click', e => {
   const rel = e.target.closest('[data-release]');
   if (rel) { e.preventDefault(); const id = rel.dataset.release; guard(async () => {
@@ -712,9 +718,12 @@ document.addEventListener('click', e => {
     await loadSchoolData(); toast('Subject removed'); route(); }); return; }
   if (!e.target.closest('#claimBtn')) return;
   guard(async () => {
-    const id = $('#claimSel').value;
-    if (LIVE) { const { error } = await sb.rpc('claim_subject', { p_id: id }); if (error) throw error; }
-    else await DB.update('class_subjects', id, { teacher_id: S.profile.id });
+    const v = $('#claimSel').value, me = S.profile.id;
+    if (v.startsWith('n:')) { const [, cid, ...nm] = v.split(':'); const name = nm.join(':'); const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)); const pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n));
+      await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: me }, 'class_id,position'); }
+    else { const id = v.slice(2); const cur = S.subjects.find(x => x.id === id);
+      if (LIVE) { let r = cur && !cur.teacher_id ? await sb.rpc('claim_subject', { p_id: id }) : { error: true }; if (r.error) { r = await sb.from('class_subjects').update({ teacher_id: me }).eq('id', id); if (r.error) throw r.error; } }
+      else await DB.update('class_subjects', id, { teacher_id: me }); }
     await loadSchoolData(); toast('Subject added'); route();
   });
 });
