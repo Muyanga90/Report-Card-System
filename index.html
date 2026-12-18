@@ -127,6 +127,7 @@ input.mk.g5{background:#ffd9d6}input.mk.ab{background:#e4e8ee;color:var(--mute)}
 .lcs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
 .lc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px 14px;box-shadow:0 1px 4px rgba(20,30,50,.08)}
 .lc-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.lc-search{display:flex;align-items:center;gap:10px;margin:0 0 12px}.lc-search input{flex:1;min-width:0;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}.lc-search input:focus{outline:2px solid var(--gold);border-color:var(--gold)}.lc-search .muted{flex:none;font-size:12px}.lc-none{grid-column:1/-1;text-align:center;padding:18px;color:var(--mute)}
 .lc-name{min-width:0;font-size:15px;line-height:1.3;color:var(--ink)}.lc-name b{text-transform:uppercase;letter-spacing:.2px}
 .lc-sn{display:block;font-size:12px;color:var(--mute);margin-top:2px}
 .lc-sex{flex:none;min-width:36px;text-align:center;border-radius:8px;padding:4px 10px;font-size:13px;font-weight:700;background:var(--blue-l);color:var(--navy)}.lc-sex.f{background:#F6E3EC;color:#8A2D5B}
@@ -1958,15 +1959,23 @@ PAGE_FN.mymarks = async () => {
   ${asm ? '' : `<span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span>`}<span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
   ${asm ? '<span class="muted">Saves automatically. No submission needed for this assessment.</span>' : locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : '<button class="btn gold" id="mySubmit">Submit marks to administrator</button>'}<span id="saveState" class="muted"></span></div>
   <p class="muted" style="margin:4px 0 10px">Type each learner's mark in the box under their name (0–100, or AB if absent). ${esc(sel.name)} · ${esc(classLabel(c))}</p>
-  <div class="lcs">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>` + claimCard();
+  <div class="lc-search noprint"><input id="lcQ" type="search" placeholder="Search learner name…" autocomplete="off" aria-label="Search learner name"><span class="muted" id="lcCnt"></span></div>
+  <div class="lcs" id="lcList">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>` + claimCard();
 };
 PAGE_AFTER.mymarks = el => {
   const sel = S._mySel; if (!sel) return; const c = curClass();
   el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
   $('#mySub', el).onchange = e => { lsSet('lme_mysub', e.target.value); const s = S.subjects.find(x => x.id === e.target.value); if (s) { S.ctx.classId = s.class_id; saveCtx(); } guard(async () => { await loadResults(); route(); }); };
   el.addEventListener('change', e => { if (!e.target.classList.contains('mk')) return; guard(async () => { await saveMark(e.target); const v = parseMark(e.target.value), g = gradeOf(v, scaleArr()); const cell = $('[data-gr]', e.target.closest('.lc')); if (cell) cell.textContent = v === 'AB' ? 'ABSENT' : g ? g + ' · ' + levelOf(g, scaleArr()) : ''; const ins = $$('input.mk', el); $('#prog', el).textContent = `${ins.filter(i => i.value.trim() !== '').length} of ${ins.length} marks entered`; }); });
-  el.addEventListener('keydown', e => { if (!e.target.classList.contains('mk')) return; const ins = $$('input.mk:not([disabled])', el), i = ins.indexOf(e.target), j = { Enter: i + 1, ArrowDown: i + 1, ArrowUp: i - 1 }[e.key]; if (j !== undefined && ins[j]) { e.preventDefault(); ins[j].focus(); ins[j].select(); } });
+  el.addEventListener('keydown', e => { if (!e.target.classList.contains('mk')) return; const ins = $$('input.mk:not([disabled])', el).filter(x => x.offsetParent), i = ins.indexOf(e.target), j = { Enter: i + 1, ArrowDown: i + 1, ArrowUp: i - 1 }[e.key]; if (j !== undefined && ins[j]) { e.preventDefault(); ins[j].focus(); ins[j].select(); } });
   el.addEventListener('focusin', e => { if (e.target.classList.contains('mk')) e.target.select(); });
+  const q = $('#lcQ', el); if (q) q.oninput = () => {
+    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean), cards = $$('#lcList .lc', el); let n = 0;
+    cards.forEach(cd => { const t = $('.lc-name', cd).textContent.toLowerCase().replace(/no\.\s*\d+\s*$/, ''), ok = terms.every(w => t.includes(w)); cd.style.display = ok ? '' : 'none'; if (ok) n++; });
+    $('#lcCnt', el).textContent = terms.length ? n + ' of ' + cards.length : '';
+    const lst = $('#lcList', el), none = $('.lc-none', lst); if (none) none.remove();
+    if (!n && cards.length) lst.insertAdjacentHTML('beforeend', '<div class="lc-none">No learner found for "' + esc(q.value.trim()) + '".</div>');
+  };
   const sb2 = $('#mySubmit', el); if (sb2) sb2.onclick = async () => {
     const missing = learnersOf(c.id).filter(l => { const r = S.results.get(l.id + '|' + sel.id); return !r || (!r.absent && (r.mark === null || r.mark === undefined)); }).length;
     if (await confirmBox(`${missing ? missing + ' learner(s) still have no mark. ' : ''}Submit ${sel.name} for ${classLabel(c)}, Term ${S.ctx.term} ${S.ctx.year}? Marks will be locked until your administrator unlocks them.`, 'Submit marks'))
