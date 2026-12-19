@@ -56,6 +56,7 @@
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LME Termly Report Form System</title>
+<meta name="claude:search" content="Termly report card and results system for a secondary school. Teachers enter subject results, learners are awarded grades and points, and report slips, class rankings and grade schedules are produced. Also known as a school report form or results management app.">
 <meta name="theme-color" content="#1F3A5F">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F3A5F'/%3E%3Ctext x='16' y='22' font-size='14' font-weight='700' text-anchor='middle' fill='%23E3C766' font-family='Arial'%3ELME%3C/text%3E%3C/svg%3E">
 <style>
@@ -549,7 +550,7 @@ function parseMark(v) {
 }
 /* One learner. marks = array (subject 1..n) of number|'AB'|null. form = 1..5 */
 const RES_OK = 'Competences Achieved', RES_NO = 'Competences Not Achieved';
-const ptsShow = p => p === 'FAILED' ? RES_NO : p;
+const ptsShow = p => (p === null || p === undefined || p === 'FAILED') ? '–' : p;
 const CH_PAL = ['#1F3A5F', '#E0A043', '#2E7D32', '#5B8DB8', '#8E6BBF', '#B8692B', '#4DB6AC'];
 function computeLearner(marks, form, scale = DEFAULT_SCALE) {
   const failGrade = scale.length;                       // 5
@@ -559,18 +560,20 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE) {
   const passed = grades.filter(g => g !== null && g < failGrade).length;
   const top6 = nums.filter(m => m !== null).sort((a, b) => b - a).slice(0, 6);
   const total = top6.reduce((a, b) => a + b, 0);        // "MARKS" = best six marks
-  let points = 'FAILED';
+  /* POINTS = English grade + best 5 other grades, always a plain number (six Grade 1s = 6 points); pass/fail is decided separately */
+  let points = null, noFailInSix = false;
   {
     const eng = grades[0];
     const others = grades.slice(1).filter(g => g !== null).sort((a, b) => a - b).slice(0, 5);
     if (eng !== null && others.length === 5) {
       const six = [eng, ...others];
-      if (!six.some(g => g === failGrade)) points = six.reduce((a, b) => a + b, 0);
+      points = six.reduce((a, b) => a + b, 0);
+      noFailInSix = !six.some(g => g === failGrade);
     }
   }
-  const achieved = passed >= 6 && points !== 'FAILED';
+  const achieved = passed >= 6 && points !== null && noFailInSix;
   /* ranking uses POINTS only (lower points = better); failed learners rank below, by subjects passed */
-  const key = points === 'FAILED' ? -1000 + passed : -points;
+  const key = points === null ? -2000 + passed : achieved ? -points : -1000 - points;
   return { grades, sat, passed, failed: sat - passed, total: round1(total), points, achieved, key,
            result: achieved ? RES_OK : RES_NO };
 }
@@ -600,6 +603,7 @@ function subjectAnalysis(rows, subjIndex, scale = DEFAULT_SCALE) {
 function teacherComment(form, c) {
   if (true) {
     const p = c.points;
+    if (!c.achieved) return 'You have made a start and every step counts. With extra support, practice and a never-give-up spirit, you will rise higher next term.';
     if (p <= 9) return 'Outstanding competence! You are a star learner. Keep shining and help others to grow too.';
     if (p <= 15) return 'Very good progress. Your competence is growing well. Keep practising and aim even higher.';
     if (p <= 21) return 'You have achieved the basic competence. With more practice and a positive attitude you can do even better. Keep going!';
@@ -618,6 +622,7 @@ function headComment(form, c) {
   const fail = 'Every learner has potential and we believe in you. Keep trying, with support from your teachers and parents, and your results will rise. There is light ahead - do not give up!';
   if (true) {
     const p = c.points;
+    if (!c.achieved) return fail;
     if (p <= 9) return 'Outstanding performance! You are a role model to your classmates. Keep shining and keep helping others to grow.';
     if (p <= 15) return 'Exceptional work. Well done! Keep shining and be a good example to others.';
     if (p <= 21) return 'Good progress. Your hard work is paying off. Keep going and keep reaching for more.';
@@ -1517,8 +1522,8 @@ function slipHTML(d) {
   return `<div class="slip"><div class="hd"><img class="coa-s" src="${COA}" alt=""><b>REPUBLIC OF ZAMBIA</b><b>MINISTRY OF EDUCATION</b>${school.district ? `<b>${esc(school.district.toUpperCase())} DISTRICT</b>` : ''}<div class="s">${esc((school.name || '').toUpperCase())}</div></div>
   <h3>TERM ${term} RESULTS</h3>
   <div class="meta"><div><span>NAME:</span><b>${esc(fullName(learner))}</b></div><div><span>CLASS:</span><b>Form ${form} ${esc(cls)}</b></div><div><span>SEX:</span><b>${learner.sex || ''}</b></div><div><span>YEAR:</span><b>${year}</b></div>
-  <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS ACHIEVED:</span><b>${comp.passed}</b></div><div><span>POINTS:</span><b>${ptsShow(comp.points)}</b></div>
-  <div><span>SUBS NOT ACHIEVED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
+  <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div><span>POINTS:</span><b>${ptsShow(comp.points)}${comp.points == null ? '' : ' points'}</b></div>
+  <div><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
   <table><thead><tr><th>SUBJECT</th><th class="n">GRADE</th><th>COMPETENCE LEVEL</th><th>REMARK</th></tr></thead><tbody>${trs}</tbody></table>
   <div class="cm"><b>Class teacher's comment:</b> ${esc(teacherComment(+form, comp))}</div><div class="cm"><b>Head teacher's comment:</b> ${esc(headComment(+form, comp))}</div>
   <div class="sig" ${stampImg ? 'style="margin-top:84px"' : ''}><div>Class teacher: ${esc(classTeacher || '')}</div><div>Head teacher: ${esc(head || '')}</div><div>Date issued: ${fmtDate(issued)}</div></div>${stampImg}</div>`;
