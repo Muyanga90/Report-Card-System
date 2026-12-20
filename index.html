@@ -536,9 +536,6 @@ function gradeOf(mark, scale = DEFAULT_SCALE) {
 function levelOf(grade, scale = DEFAULT_SCALE) {
   const s = scale.find(x => x.grade === grade); return s ? String(s.level).replace(/\s*\(Fail\)/i, '') : '';
 }
-function commentOf(grade, scale = DEFAULT_SCALE) {
-  const s = scale.find(x => x.grade === grade); return s ? s.comment : '';
-}
 /* Parse an entry: number 0-100, 'AB' (absent) or null (blank) */
 function parseMark(v) {
   if (v === null || v === undefined) return null;
@@ -602,44 +599,6 @@ function subjectAnalysis(rows, subjIndex, scale = DEFAULT_SCALE) {
       pass: pct(g[0]+g[1]+g[2]+g[3]), quality: pct(g[0]+g[1]+g[2]), fail: pct(g[4]) };
   };
   return { all: f(rows), boys: f(rows.filter(r => r.sex === 'M')), girls: f(rows.filter(r => r.sex === 'F')) };
-}
-/* Report-form comments (workbook cells FT/FU/FW/FX) */
-function teacherComment(form, c) {
-  if (true) {
-    const p = c.points;
-    if (!c.achieved) return 'You have made a start and every step counts. With extra support, practice and a never-give-up spirit, you will rise higher next term.';
-    if (p <= 9) return 'Outstanding competence! You are a star learner. Keep shining and help others to grow too.';
-    if (p <= 15) return 'Very good progress. Your competence is growing well. Keep practising and aim even higher.';
-    if (p <= 21) return 'You have achieved the basic competence. With more practice and a positive attitude you can do even better. Keep going!';
-    if (p === 'FAILED') return 'You have made a start and every step counts. With extra support, practice and a never-give-up spirit, you will rise higher next term.';
-    return 'You are growing step by step. Keep practising and ask for help when you need it - your competence will get stronger.';
-  }
-  const t = c.total;
-  if (!c.achieved) return 'You have made a good start and every step counts. Your competence is still developing - with practice, support and a never-give-up spirit, you will rise higher next term.';
-  if (t < 240) return 'You are growing step by step. Keep practising and ask for help when you need it - your competence will get stronger and your results will improve.';
-  if (t < 300) return 'You have achieved the basic competence. With more practice and a positive attitude you can climb higher. Keep going, you are on the right path!';
-  if (t < 360) return 'Good progress! Your competence is growing well. Keep practising and aim even higher.';
-  if (t < 420) return 'Very good progress. You are showing strong competence. Keep up the good work!';
-  return 'Outstanding competence! You are a star learner. Keep shining and help others to grow too.';
-}
-function headComment(form, c) {
-  const fail = 'Every learner has potential and we believe in you. Keep trying, with support from your teachers and parents, and your results will rise. There is light ahead - do not give up!';
-  if (true) {
-    const p = c.points;
-    if (!c.achieved) return fail;
-    if (p <= 9) return 'Outstanding performance! You are a role model to your classmates. Keep shining and keep helping others to grow.';
-    if (p <= 15) return 'Exceptional work. Well done! Keep shining and be a good example to others.';
-    if (p <= 21) return 'Good progress. Your hard work is paying off. Keep going and keep reaching for more.';
-    if (p === 'FAILED') return fail;
-    return 'We are proud of your effort. You are making progress, and with steady practice and the support around you, better results are within your reach.';
-  }
-  const t = c.total;
-  if (!c.achieved) return fail;
-  if (t < 240) return 'We are proud of your effort. You are making progress, and with steady practice and the support around you, better results are within your reach.';
-  if (t < 300) return 'Well done for your effort. You are on the right path. Keep working steadily and your results will keep improving.';
-  if (t < 360) return 'Impressive effort and good progress. Keep believing in yourself and aim even higher next term.';
-  if (t < 420) return 'Very good performance. Your hard work is paying off. Keep it up and keep reaching for more.';
-  return 'Outstanding performance! You are a role model to your classmates. Keep shining and keep helping others to grow.';
 }
 /* Subject status on Staff & Subjects sheet */
 function subjectStatus(an, passRate = 0.5) {
@@ -728,7 +687,6 @@ const nameOrder = new Intl.Collator().compare;
 const subjectList = () => [...new Set(((S.school && S.school.subject_list) || []).flatMap(x => String(x || '').split(/[,;\n]+/)).map(x => x.trim().toUpperCase()).filter(Boolean))];
 const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
-const openSubjects = () => S.subjects.filter(s => !s.teacher_id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
 /* ---- departments: teacher membership (max 2) and department-restricted subject claiming ---- */
 const MAX_DEPTS = 2;
@@ -1325,8 +1283,7 @@ function cpLearnersOut(D) {
   const all = CP.lrForm === 'all'; let L = D.learners.filter(x => all || String(x.form) === String(CP.lrForm));
   if (!L.length) return '<p class="muted">No results entered yet.</p>';
   const sv = x => x.key; L = [...L].sort((a, b) => (sv(b) - sv(a)) || natSort(a.name, b.name));
-  let r = 0, pk = null, pt = null; L.forEach((x, i) => { const k = sv(x); if (k !== pk) { r = i + 1; pk = k; } x.rank = r; });
-  const f3 = true;
+  let r = 0, pk = null; L.forEach((x, i) => { const k = sv(x); if (k !== pk) { r = i + 1; pk = k; } x.rank = r; });
   return `<div class="tw" style="max-height:540px"><table class="zebra"><thead><tr><th class="n">RANK</th><th>LEARNER</th><th>CLASS</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">POINTS</th><th>RESULT</th></tr></thead><tbody>
   ${L.map(x => `<tr><td class="n"><b>${x.rank}</b></td><td><b>${esc(x.name)}</b></td><td>${esc(x.cls)}</td><td class="n">${x.sex || ''}</td><td class="n">${x.sat}</td><td class="n">${esc(String(ptsShow(x.points)))}</td><td><span class="${x.achieved ? 'res-ok' : 'res-bad'}">${x.achieved ? RES_OK : RES_NO}</span></td></tr>`).join('')}</tbody></table></div><p class="muted" style="margin:6px 0 0">${L.length} learner(s) ranked.</p>`;
 }
@@ -1397,7 +1354,7 @@ function cpFoundHTML(D) {
 
 /* ============ HOME ============ */
 PAGE_FN.panel = async () => {
-  const c = curClass(), key = [S.school.id, S.ctx.term, S.ctx.year].join('|');
+  const key = [S.school.id, S.ctx.term, S.ctx.year].join('|');
   if (S._allKey !== key || Date.now() - S._allAt > 60000) { await loadAllResults(); S._allKey = key; S._allAt = Date.now(); }
   const subBanner = await subBannerHTML();
   let ass = 0, pass = 0; S.classes.forEach(cl => computedClass(cl.id, S.allResults).forEach(r => { if (r.sat > 0) { ass++; if (r.achieved) pass++; } }));
@@ -1454,8 +1411,6 @@ function asmFor(c, lid) {
   ['T1', 'T2', 'MID'].forEach(k => out[k] = subs.map(x => { const r = S.asmAll.get(k + '|' + lid + '|' + x.id); return r ? (r.absent ? 'AB' : Number(r.mark)) : ''; }));
   return out;
 }
-const asmHead = a => a ? '<th class="n">T1</th><th class="n">T2</th><th class="n">MID</th>' : '';
-const asmCells = (a, i) => a ? ['T1', 'T2', 'MID'].map(k => `<td class="n">${a[k][i] ?? ''}</td>`).join('') : '';
 PAGE_FN.results = async () => {
   if (!S.assess || S.assess === 'END') return resultsEnd();
   const c = curClass(), kind = S.assess, label = (ASM.find(a => a[0] === kind) || [])[1] || kind;
@@ -1469,6 +1424,9 @@ PAGE_FN.results = async () => {
   return head + teacherNote(subs, c) + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))} · ${esc(label)}</b><span class="muted">Class size: ${rows.length}</span><span id="saveState" class="muted"></span></div>
   <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}</tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 3}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div></div>`;
 };
+/* shared UI helpers (used by several pages) */
+const flashSaved = st => { if (st) { st.textContent = 'Saved ✓'; setTimeout(() => { if (st.textContent === 'Saved ✓') st.textContent = ''; }, 1500); } };
+const bindAssessTabs = el => el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
 async function saveAssess(inp) {
   const lid = inp.dataset.l, sid = inp.dataset.s, kind = S.assess, raw = inp.value, v = parseMark(raw), key = lid + '|' + sid, ex = S.asm.get(key);
   const st = $('#saveState'); if (raw.trim() !== '' && v === null) { toast('Enter a mark from 0 to 100, or AB for absent', true); inp.value = ex ? (ex.absent ? 'AB' : Number(ex.mark)) : ''; return; }
@@ -1476,7 +1434,7 @@ async function saveAssess(inp) {
   if (v === null) { if (ex) { await DB.remove('assessment_marks', ex.id); S.asm.delete(key); } }
   else { const [row] = await DB.upsert('assessment_marks', { school_id: S.school.id, learner_id: lid, subject_id: sid, term: +S.ctx.term, year: +S.ctx.year, kind, mark: v === 'AB' ? null : v, absent: v === 'AB' }, 'learner_id,subject_id,term,year,kind'); S.asm.set(key, row); }
   inp.value = v === null ? '' : v; inp.className = 'mk ' + gradeCls(v);
-  if (st) { st.textContent = 'Saved ✓'; setTimeout(() => { if (st.textContent === 'Saved ✓') st.textContent = ''; }, 1500); }
+  flashSaved(st);
 }
 async function saveMark(inp) {
   if (S.assess && S.assess !== 'END') return saveAssess(inp);
@@ -1486,8 +1444,45 @@ async function saveMark(inp) {
   if (v === null) { if (ex) { await DB.remove('results', ex.id); S.results.delete(key); } }
   else { const [row] = await DB.upsert('results', { school_id: S.school.id, learner_id: lid, subject_id: sid, term: +S.ctx.term, year: +S.ctx.year, mark: v === 'AB' ? null : v, absent: v === 'AB' }, 'learner_id,subject_id,term,year'); S.results.set(key, row); }
   inp.value = v === null ? '' : v; inp.className = 'mk ' + gradeCls(v); refreshComputed(c); logEntry(S.subjects.find(s => s.id === sid), c);
-  if (st) { st.textContent = 'Saved ✓'; setTimeout(() => { if (st.textContent === 'Saved ✓') st.textContent = ''; }, 1500); }
+  flashSaved(st);
 }
+/* Paste many results at once (from Excel, Google Sheets, WhatsApp or typed text): one learner per line, one subject per column */
+async function pasteMarks(root, startInp, txt) {
+  const c = curClass(), END = !(S.assess && S.assess !== 'END');
+  const rowEls = $$('tr[data-id], .lc[data-id]', root).filter(r => r.querySelector('input.mk'));
+  const startRow = startInp ? startInp.closest('tr[data-id], .lc[data-id]') : rowEls[0];
+  const r0 = rowEls.indexOf(startRow); if (r0 < 0) return toast('Click a mark box first, then paste', true);
+  const firstOpen = startRow ? $$('input.mk', startRow).findIndex(i => !i.disabled) : 0;
+  const c0 = startInp ? $$('input.mk', startRow).indexOf(startInp) : Math.max(0, firstOpen);
+  const lines = txt.replace(/\r/g, '').split('\n'); while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const touched = []; let skipped = 0, bad = 0;
+  lines.forEach((ln, i) => {
+    const row = rowEls[r0 + i]; if (!row) { skipped++; return; }
+    const cells = ln.includes('\t') ? ln.split('\t') : ln.trim().split(/[\s,;]+/), ins = $$('input.mk', row);
+    cells.forEach((raw, j) => {
+      raw = raw.trim(); if (raw === '') return;
+      const inp = ins[c0 + j]; if (!inp || inp.disabled) { skipped++; return; }
+      const v = parseMark(raw); if (v === null) { bad++; return; }
+      touched.push([inp, v]);
+    });
+  });
+  if (!touched.length) return toast(bad ? 'Nothing pasted: marks must be 0 to 100, or AB for absent' : 'Nothing to paste', true);
+  const base = { school_id: S.school.id, term: +S.ctx.term, year: +S.ctx.year };
+  const recs = touched.map(([inp, v]) => ({ ...base, learner_id: inp.dataset.l, subject_id: inp.dataset.s, ...(END ? {} : { kind: S.assess }), mark: v === 'AB' ? null : v, absent: v === 'AB' }));
+  const st = $('#saveState'); if (st) st.textContent = 'Saving…';
+  const saved = await DB.upsert(END ? 'results' : 'assessment_marks', recs, END ? 'learner_id,subject_id,term,year' : 'learner_id,subject_id,term,year,kind');
+  saved.forEach(r => (END ? S.results : S.asm).set(r.learner_id + '|' + r.subject_id, r));
+  touched.forEach(([inp, v]) => { inp.value = v; inp.className = 'mk ' + gradeCls(v); });
+  if (END) { refreshComputed(c); [...new Set(touched.map(([i]) => i.dataset.s))].forEach(id => logEntry(S.subjects.find(x => x.id === id), c)); }
+  flashSaved(st);
+  toast(`${touched.length} result${touched.length === 1 ? '' : 's'} pasted` + (bad ? `, ${bad} skipped (not 0-100 or AB)` : '') + (skipped ? `, ${skipped} outside the table or not yours` : ''));
+}
+const bindPaste = (el, after) => el.addEventListener('paste', e => {
+  const inp = e.target; if (!inp.classList || !inp.classList.contains('mk')) return;
+  const txt = (e.clipboardData || window.clipboardData).getData('text'), t = txt.trim();
+  if (!/[\s,;]/.test(t)) return; /* a single value pastes normally */
+  e.preventDefault(); guard(async () => { await pasteMarks(el, inp, txt); if (after) after(); });
+});
 function refreshComputed(c) {
   const f3 = true;
   computedClass(c.id).forEach(r => {
@@ -1497,7 +1492,10 @@ function refreshComputed(c) {
 }
 PAGE_AFTER.results = el => { setTimeout(() => liveMarkCells(), 0);
   const c = curClass(); if (!c) return;
-  el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
+  bindAssessTabs(el); bindPaste(el);
+  const ss = $('#saveState', el);
+  if (ss && $('input.mk:not([disabled])', el)) { ss.insertAdjacentHTML('afterend', ' <button class="btn ghost sm noprint" id="pasteR">Paste results</button>'); $('#pasteR', el).onclick = () => { modal({ title: 'Paste results', wide: true, ok: 'Apply', body: '<p class="muted">Paste marks copied from Excel, Google Sheets, WhatsApp or typed text. <b>One learner per line, one subject per column</b>, in the same order as the table. Marks start at the first learner and your first open subject. Use <b>AB</b> for absent. Blank cells are left unchanged. <b>The results save automatically as soon as you paste.</b></p><textarea id="pasteTxt" style="min-height:220px" placeholder="78 65 90&#10;55 70 AB"></textarea>', onOk: async () => { const t = $('#pasteTxt').value; if (!t.trim()) return false; await pasteMarks(el, null, t); } });
+    const ta = $('#pasteTxt'); if (ta) ta.addEventListener('paste', () => setTimeout(() => { const ok = $('#modalRoot [data-m="ok"]'); if (ok && !ok.disabled) ok.click(); }, 80)); }; }
   el.addEventListener('change', e => { if (e.target.classList.contains('mk')) guard(() => saveMark(e.target)); });
   el.addEventListener('keydown', e => {
     if (!e.target.classList.contains('mk')) return;
@@ -1640,7 +1638,7 @@ PAGE_AFTER.print = el => {
     const dl = $('#stDel', el); if (dl) dl.onclick = async () => { if (await confirmBox('Remove the date stamp from all report forms of this school?', 'Remove stamp')) guard(async () => { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); _media = null; S.stamp = null; await DB.audit('stamp.remove', S.school.name); toast('Stamp removed'); route(); }); };
     $('#stSave', el).onclick = () => guard(async () => { const g = cfg(); if (g.mode === 'image' && !g.image) return toast('Choose a stamp image first', true); await saveStamp(g); await DB.audit('stamp.edit', g.on ? g.mode : 'off'); toast('Stamp saved'); route(); });
   } const rows = computedClass(c.id); const ct = () => classTermOf(c.id, S.ctx.term, S.ctx.year);
-  if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { const [r] = await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
+  if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
   el.addEventListener('click', e => { const b = e.target.closest('[data-prev]'); if (b) $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === b.dataset.prev), rows, ct()); });
   if ($('#pAll', el)) $('#pAll', el).onclick = () => printHTML(rows.map(r => slipFor(c, r, rows, ct())).join(''));
   if ($('#pSel', el)) $('#pSel', el).onclick = () => { const ids = $$('.pk:checked', el).map(x => x.value); if (!ids.length) return toast('Tick at least one learner', true); printHTML(rows.filter(r => ids.includes(r.id)).map(r => slipFor(c, r, rows, ct())).join('')); };
@@ -1677,12 +1675,12 @@ PAGE_FN.ranking = async () => {
 /* ============ MARK SCHEDULE ============ */
 PAGE_FN.schedule = async () => {
   const c = curClass(); const head = pageHead('Mark Schedule', 'Every learner and every mark on one sheet.', printBtn() + (canDL() ? '<button class="btn ghost" id="csvSched">Download CSV</button>' : '')) + ctxBar(); if (!c) return head + needClass();
-  const rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = true;
+  const rows = computedClass(c.id), subs = subjectsOf(c.id);
   return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>GRADE SCHEDULE · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year}</b> · Class teacher: ${esc(staffName(c.class_teacher_id))}</p>
   <div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>SURNAME</th><th>FORENAME(S)</th><th class="n">SEX</th>${subs.map(s => `<th class="n">${esc(s.name)}</th>`).join('')}<th class="n">POINTS</th><th class="n">POS</th><th>STATUS</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td class="n">${r.sn ?? ''}</td><td>${esc(r.surname)}</td><td>${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${r.marks.map(m => `<td class="n ${m !== 'AB' && gradeOf(m, scaleArr()) === 5 ? 'g5' : ''}">${m === 'AB' ? 'AB' : (m == null ? '' : gradeOf(m, scaleArr()))}</td>`).join('')}<td class="n">${ptsShow(r.points)}</td><td class="n">${r.position}</td><td>${r.achieved ? RES_OK : RES_NO}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
-PAGE_AFTER.schedule = () => { const b = $('#csvSched'); if (!b) return; b.onclick = () => { if (!canDL()) return toast('Only administrators can download results', true); const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id), f3 = +c.form >= 3;
+PAGE_AFTER.schedule = () => { const b = $('#csvSched'); if (!b) return; b.onclick = () => { if (!canDL()) return toast('Only administrators can download results', true); const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id);
   const lines = [['SN', 'Surname', 'Forenames', 'Sex', ...subs.map(s => s.name + ' (grade)'), 'Points', 'Position', 'Status'].map(csvCell).join(',')];
   rows.forEach(r => lines.push([r.sn, r.surname, r.forenames, r.sex, ...r.marks.map(m => m === 'AB' ? 'AB' : (m == null ? '' : gradeOf(m, scaleArr()))), ptsShow(r.points), r.position, r.achieved ? RES_OK : RES_NO].map(csvCell).join(',')));
   download(`mark-schedule-${classLabel(c).replace(/\s+/g, '-')}-T${S.ctx.term}-${S.ctx.year}.csv`, lines.join('\n')); }; };
@@ -2016,7 +2014,6 @@ PAGE_AFTER.transfers = el => {
   });
 };
 
-let DT = { year: 'ALL', term: 'ALL', form: 'ALL', district: null };
 PAGE_FN.overview = async () => {
   if (!LIVE) return pageHead('Schools Overview', '') + '<div class="card"><p>Totals appear once the system is connected to Supabase.</p></div>';
   const { data, error } = await sb.rpc('scoped_school_totals'); if (error) throw new Error(error.message + ' (run supabase-scope.sql once in Supabase)');
@@ -2087,7 +2084,7 @@ PAGE_FN.mymarks = async () => {
 };
 PAGE_AFTER.mymarks = el => {
   const sel = S._mySel; if (!sel) return; const c = curClass();
-  el.addEventListener('click', e => { const b = e.target.closest('[data-as]'); if (b) { S.assess = b.dataset.as; route(); } });
+  bindAssessTabs(el); bindPaste(el, () => route());
   $('#mySub', el).onchange = e => { lsSet('lme_mysub', e.target.value); const s = S.subjects.find(x => x.id === e.target.value); if (s) { S.ctx.classId = s.class_id; saveCtx(); } guard(async () => { await loadResults(); route(); }); };
   el.addEventListener('change', e => { if (!e.target.classList.contains('mk')) return; guard(async () => { await saveMark(e.target); const v = parseMark(e.target.value), g = gradeOf(v, scaleArr()); const cell = $('[data-gr]', e.target.closest('.lc')); if (cell) cell.textContent = v === 'AB' ? 'ABSENT' : g ? g + ' · ' + levelOf(g, scaleArr()) : ''; const ins = $$('input.mk', el); $('#prog', el).textContent = `${ins.filter(i => i.value.trim() !== '').length} of ${ins.length} marks entered`; }); });
   el.addEventListener('keydown', e => { if (!e.target.classList.contains('mk')) return; const ins = $$('input.mk:not([disabled])', el).filter(x => x.offsetParent), i = ins.indexOf(e.target), j = { Enter: i + 1, ArrowDown: i + 1, ArrowUp: i - 1 }[e.key]; if (j !== undefined && ins[j]) { e.preventDefault(); ins[j].focus(); ins[j].select(); } });
@@ -2143,17 +2140,26 @@ PAGE_AFTER.monitor = el => { liveMonitorOpen();
 /* ============ DEPARTMENTS ============
    Departments (with their subjects, classes and head) are kept as one small record in the existing audit_log table, so no new database table is needed. */
 const dpId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/* Standard departments every new school starts with. They can be renamed, edited or removed, and missing ones can be added back. */
+const STANDARD_DEPTS = ['Languages', 'Mathematics and ICT', 'Natural Sciences', 'Social Sciences', 'Business Studies', 'Practical Subjects', 'Physical Education and Sports'];
+const standardDeptList = () => STANDARD_DEPTS.map(name => ({ id: uid(), name, head: '', subjects: [], classes: [] }));
+async function seedDepartments(schoolId) {
+  try { await DB.insert('audit_log', { user_id: S.profile.id, school_id: schoolId, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: standardDeptList() }), at: new Date().toISOString() }); }
+  catch (e) { console.warn('Could not add the required departments', e); }
+}
 async function loadDepts() {
-  const sid = S.school.id;
+  const sid = S.school.id; let cfgFailed = false;
   const cfg = async () => {
     if (LIVE) { const { data, error } = await sb.from('audit_log').select('*').eq('school_id', sid).eq('action', 'dept.config').order('at', { ascending: false }).limit(1); if (error) throw error; return data[0]; }
     const r = (await DB.select('audit_log', { school_id: sid, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))); return r[r.length - 1];
   };
   const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch { return []; } };
   const reqs = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.request' }); } catch { return []; } };
-  const [last, rows, rq] = await Promise.all([cfg().catch(e => { console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
+  const [last, rows, rq] = await Promise.all([cfg().catch(e => { cfgFailed = true; console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
+  /* a school with no departments yet starts with the standard ones (then the head teacher can edit, add or remove) */
+  if (!cfgFailed && !last && isAdmin() && !S.depts.length) { S.depts = standardDeptList(); try { await saveDepts(); } catch (e) { console.warn('Could not save the standard departments', e); } }
   S.deptMem = {};
   rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
   S.deptReq = {};
@@ -2192,7 +2198,7 @@ PAGE_FN.departments = async () => {
     return `<div class="card dp" data-d="${d.id}">
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${cls.length} class(es) · ${learners} learners · ${d.subjects.length} subject(s) · ${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
-    <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${teacherOpts(d.head)}</select>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
+    <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
     <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${hod ? `<div class="dp-sec"><b>Requests to join this department</b>${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span><button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button></div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
@@ -2207,7 +2213,7 @@ PAGE_FN.departments = async () => {
   };
   const freeSubs = allSubs.filter(n => !S.depts.some(d => d.subjects.includes(n))), freeCls = clsAll.filter(c => !S.depts.some(d => d.classes.includes(c.id))), noDept = teachers.filter(p => !myDepts(p.id).length);
   return pageHead('Departments', `${esc(S.school.name)} · departments, their teachers, subjects, classes and allocations`) +
-    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
+    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers, subjects and classes.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
     (S.depts.length && (freeSubs.length || freeCls.length || ((adm || anyHod) && noDept.length)) ? `<div class="card"><h2>Not in a department yet</h2>${freeSubs.length ? `<div class="dp-sec" style="margin-top:0"><b>Subjects (teachers cannot pick these until added to a department)</b><div class="chips">${freeSubs.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div></div>` : ''}${freeCls.length ? `<div class="dp-sec"><b>Classes</b><div class="chips">${freeCls.map(c => `<span class="chip cl">${esc(classLabel(c))}</span>`).join('')}</div></div>` : ''}${(adm || anyHod) && noDept.length ? `<div class="dp-sec"><b>Teachers not in a department yet (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div>` : ''}</div>` : '');
 };
@@ -2218,6 +2224,8 @@ PAGE_AFTER.departments = el => {
   const run = (msg, fn) => guard(async () => { await fn(); toast(msg); route(); });
   const add = $('#dpAdd', el), nm = $('#dpName', el);
   const addDept = () => { const n = nm.value.trim(); if (!n) return toast('Type the department name first', true); if (S.depts.some(d => U(d.name) === U(n))) return toast('That department already exists', true); S.depts.push({ id: dpId(), name: n, head: '', subjects: [], classes: [] }); commit('Department added'); };
+  const addStd = () => { let n = 0; STANDARD_DEPTS.forEach(name => { if (!S.depts.some(d => U(d.name) === U(name))) { S.depts.push({ id: dpId(), name, head: '', subjects: [], classes: [] }); n++; } }); if (!n) return toast('All the standard departments are already there'); commit(`${n} department${n === 1 ? '' : 's'} added`); };
+  const std = $('#dpStd', el); if (std) std.onclick = addStd;
   if (add && nm) { add.onclick = addDept; nm.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addDept(); } }; }
   const dOf = t => S.depts.find(d => d.id === t.closest('.dp').dataset.d);
   const allocate = async (cid, name, tid) => {
@@ -2468,10 +2476,6 @@ function openStaffUpload() {
 }
 
 /* ============ SCHOOL TRACKER: district officer = their district, super admin = whole country ============ */
-const myDistrict = () => { const x = S.schools.find(k => k.id === (S.profile && S.profile.school_id)); return x ? x.district : null; };
-const trackSchools = () => isSuper() ? S.schools : S.schools.filter(x => x.district && x.district === myDistrict());
-const scopeFilter = () => isSuper() ? {} : isDO() ? { school_id: { in: trackSchools().map(x => x.id) } } : { school_id: S.school.id };
-const TR = { q: '', province: '', district: '', status: '' }, TR_CLS = { SUBMITTED: 'ok', PARTIAL: 'warn', 'NOT SUBMITTED': 'bad', 'NO CLASSES': 'mute' };
 
 /* ============ SCHOOL SUBSCRIPTIONS (mobile money: MTN, Airtel, Zamtel · Visa/Mastercard) ============
    Needs a "subscriptions" table in Supabase – SQL (run once in the SQL editor):
@@ -2787,8 +2791,8 @@ PAGE_AFTER.admin = el => {
         await saveFree(FREE.filter(x => x.user_id !== f.user_id)); await DB.audit('free.delete', f.email); S._subAt = 0; toast('Deleted ' + f.name); route(); }); return; }
     if (d.pset) { const [uid, on] = d.pset.split(':'); $$(`tr[data-uid="${uid}"] [data-p]`, el).forEach(c => c.checked = on === '1'); return; }
     if (t.id === 'permSave') return guard(async () => { const m = Object.assign({}, PERMS); $$('tr[data-uid]', el).forEach(tr => { m[tr.dataset.uid] = {}; $$('[data-p]', tr).forEach(c => m[tr.dataset.uid][c.dataset.p] = c.checked); }); await saveKind('perms', m); PERMS = m; await DB.audit('perms.edit', 'admin permissions updated'); toast('Permissions saved'); route(); });
-    if (t.id === 'addS') modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [s] = await DB.insert('schools', schoolPayload(f)); await DB.audit('school.add', f.name); if (!S.school) await setWorkingSchool(s.id); await refresh(); toast('School added'); } });
-    if (t.id === 'impS') modal({ title: 'Import schools', wide: true, ok: 'Import', body: '<p class="muted">One school per line: <b>name, EMIS code, province, district, head teacher</b> (comma or tab separated; paste from Excel).</p><textarea id="impTxt" style="min-height:200px"></textarea>', onOk: async () => { const rows = $('#impTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => { const p = ln.split(/\t|,/).map(x => x.trim()); return { name: p[0], code: p[1] || null, province: p[2] || null, district: p[3] || null, head_teacher: p[4] || null }; }).filter(r => r.name); if (!rows.length) { toast('Nothing to import', true); return false; } await DB.insert('schools', rows); await DB.audit('school.import', rows.length + ' schools'); await refresh(); toast(rows.length + ' schools added'); } });
+    if (t.id === 'addS') modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [s] = await DB.insert('schools', schoolPayload(f)); await seedDepartments(s.id); await DB.audit('school.add', f.name); if (!S.school) await setWorkingSchool(s.id); await refresh(); toast('School added'); } });
+    if (t.id === 'impS') modal({ title: 'Import schools', wide: true, ok: 'Import', body: '<p class="muted">One school per line: <b>name, EMIS code, province, district, head teacher</b> (comma or tab separated; paste from Excel).</p><textarea id="impTxt" style="min-height:200px"></textarea>', onOk: async () => { const rows = $('#impTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => { const p = ln.split(/\t|,/).map(x => x.trim()); return { name: p[0], code: p[1] || null, province: p[2] || null, district: p[3] || null, head_teacher: p[4] || null }; }).filter(r => r.name); if (!rows.length) { toast('Nothing to import', true); return false; } const made = await DB.insert('schools', rows); for (const sc of made) await seedDepartments(sc.id); await DB.audit('school.import', rows.length + ' schools'); await refresh(); toast(rows.length + ' schools added'); } });
     if (d.open) { await setWorkingSchool(d.open); renderShell(); toast('Working school changed'); location.hash = '#/home'; }
     if (d.es) { const s = S.schools.find(x => x.id === d.es); modal({ title: 'Edit school', wide: true, body: schoolForm(s), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } await DB.update('schools', s.id, schoolPayload(f)); await DB.audit('school.edit', f.name); await refresh(); } }); }
     if (d.fa) { const s = S.schools.find(x => x.id === d.fa); return modal({ title: 'Free access for ' + s.name, ok: 'Give free access', body: '<p>This school can use the system without paying. You can cancel it later with Revoke in the subscriptions list.</p><div class="field"><label>For how long</label><select name="mo"><option value="4">4 months</option><option value="12" selected>1 year</option><option value="0">Lifetime</option></select></div>', onOk: async m => { const f = formData(m), mo = +f.mo, all = await DB.select('subscriptions', { school_id: s.id }); await DB.insert('subscriptions', { school_id: s.id, plan: 'free', amount: 0, currency: 'ZMW', method: 'free', phone: '', reference: 'FREE-' + todayStr(), status: 'active', ...periodFor(all, mo ? { months: mo } : { lifetime: true }), created_by: S.profile.id }); await DB.audit('subscription.free', s.name); toast('Free access given to ' + s.name); route(); } }); }
@@ -2826,7 +2830,7 @@ PAGE_AFTER.myschool = el => {
     const f = formData(m); if (!f.name) { toast('School name is required', true); return false; }
     const pl = schoolPayload(f); let id;
     if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; }
-    else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; }
+    else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; await seedDepartments(row.id); }
     await DB.audit('school.add', f.name); toast('School added'); await relink(id); } });
   const d = $('#msDel', el); if (d) d.onclick = () => { const sc = S.school; modal({ title: 'Delete my school', ok: 'Delete forever', body: `<p><b>This permanently deletes ${esc(sc.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, onOk: async () => {
     if ($('#delName').value.trim() !== sc.name) { toast('Name does not match', true); return false; }
