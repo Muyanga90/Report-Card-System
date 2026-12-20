@@ -552,10 +552,12 @@ function parseMark(v) {
 const RES_OK = 'Competences Achieved', RES_NO = 'Competences Not Achieved';
 const ptsShow = p => (p === null || p === undefined || p === 'FAILED') ? '–' : p;
 const CH_PAL = ['#1F3A5F', '#E0A043', '#2E7D32', '#5B8DB8', '#8E6BBF', '#B8692B', '#4DB6AC'];
-function computeLearner(marks, form, scale = DEFAULT_SCALE) {
+function computeLearner(marks, form, scale = DEFAULT_SCALE, engIdx = 0) {
   const failGrade = scale.length;                       // 5
   const nums = marks.map(m => isNum(m) ? m : null);
-  const grades = nums.map(m => gradeOf(m, scale));
+  const absent = marks.filter(m => m === 'AB').length;
+  /* absent (AB) counts as the lowest grade, so points are always worked out */
+  const grades = marks.map((m, i) => m === 'AB' ? failGrade : gradeOf(nums[i], scale));
   const sat = nums.filter(m => m !== null).length;
   const passed = grades.filter(g => g !== null && g < failGrade).length;
   const top6 = nums.filter(m => m !== null).sort((a, b) => b - a).slice(0, 6);
@@ -563,10 +565,12 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE) {
   /* POINTS = English grade + best 5 other grades, always a plain number (six Grade 1s = 6 points); pass/fail is decided separately */
   let points = null, noFailInSix = false;
   {
-    const eng = grades[0];
-    const others = grades.slice(1).filter(g => g !== null).sort((a, b) => a - b).slice(0, 5);
-    if (eng !== null && others.length === 5) {
-      const six = [eng, ...others];
+    /* English is found by its subject name (engIdx); a class with no English subject uses its best six grades */
+    const eng = engIdx >= 0 ? grades[engIdx] : null;
+    const others = grades.filter((g, i) => i !== engIdx && g !== null).sort((a, b) => a - b);
+    const six = engIdx >= 0 ? (eng !== null && others.length >= 5 ? [eng, ...others.slice(0, 5)] : null)
+                            : (others.length >= 6 ? others.slice(0, 6) : null);
+    if (six) {
       points = six.reduce((a, b) => a + b, 0);
       noFailInSix = !six.some(g => g === failGrade);
     }
@@ -574,14 +578,14 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE) {
   const achieved = passed >= 6 && points !== null && noFailInSix;
   /* ranking uses POINTS only (lower points = better); failed learners rank below, by subjects passed */
   const key = points === null ? -2000 + passed : achieved ? -points : -1000 - points;
-  return { grades, sat, passed, failed: sat - passed, total: round1(total), points, achieved, key,
+  return { grades, sat, passed, failed: sat - passed + absent, total: round1(total), points, achieved, key,
            result: achieved ? RES_OK : RES_NO };
 }
 const round1 = n => Math.round(n * 10) / 10;
 /* Class: rows = [{id,name,sex,marks:[...]}] -> computed rows with unique positions
    (ties broken by list order, exactly like RANK()+COUNTIF() in the workbook). */
-function computeClass(rows, form, scale = DEFAULT_SCALE) {
-  const out = rows.map((r, i) => ({ ...r, idx: i, ...computeLearner(r.marks, form, scale) }));
+function computeClass(rows, form, scale = DEFAULT_SCALE, engIdx = 0) {
+  const out = rows.map((r, i) => ({ ...r, idx: i, ...computeLearner(r.marks, form, scale, engIdx) }));
   const order = [...out].sort((a, b) => (b.key - a.key) || (a.idx - b.idx));
   order.forEach((r, i) => r.position = i + 1);
   return out;
@@ -729,27 +733,36 @@ const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id ===
 /* ---- departments: teacher membership (max 2) and department-restricted subject claiming ---- */
 const MAX_DEPTS = 2;
 const U0 = n => String(n || '').trim().toUpperCase();
+/* only the head of a department may admit its teachers and add its classes */
+const isHodOf = d => !!(d && d.head && S.profile && d.head === S.profile.id);
 const myDepts = tid => ((S.deptMem || {})[tid || (S.profile && S.profile.id)]) || [];
+/* a teacher asks to join a department (pending); the head of that department approves or rejects */
+const reqStatus = (tid, did) => (S.deptReq || {})[tid + '|' + did] || '';
+async function saveRequest(tid, did, status) {
+  await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.request', detail: JSON.stringify({ v: 1, teacher_id: tid, dept_id: did, status }), at: new Date().toISOString() });
+  S.deptReq = S.deptReq || {}; S.deptReq[tid + '|' + did] = status;
+}
 async function saveMember(tid, ids) {
+  if (ids.length > MAX_DEPTS) throw new Error(`A teacher can belong to a maximum of ${MAX_DEPTS} departments`);
   await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.member', detail: JSON.stringify({ v: 1, teacher_id: tid, depts: ids }), at: new Date().toISOString() });
   S.deptMem = S.deptMem || {}; S.deptMem[tid] = ids;
 }
 const deptScope = () => { const ds = S.depts || []; if (!ds.length) return null; const m = myDepts(); return ds.filter(d => m.includes(d.id)); };
 const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const mine = myDepts();
-  return `<div class="card noprint"><h2>My departments</h2><p class="muted" style="margin-top:0">Tick the department you belong to. If you belong to two departments (for example Mathematics and Social Sciences), tick both. Maximum ${MAX_DEPTS}.</p><div class="chips" id="myDeptBox">${ds.map(d => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-dpk="${d.id}" ${mine.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn gold" id="myDeptSave">Save my departments</button></div></div>`; };
+  return `<div class="card noprint"><h2>My departments</h2><p class="muted" style="margin-top:0">Tick the department you belong to and send your request. The head of that department must approve it before you can choose classes. You can belong to a maximum of two departments, and you should tick two only if you really belong to both (for example Mathematics and Social Sciences).</p><div class="chips" id="myDeptBox">${ds.map(d => { const rs = reqStatus(S.profile.id, d.id), st = mine.includes(d.id) ? 'approved' : (rs === 'approved' ? '' : rs), note = st === 'approved' ? ' ✓ approved' : st === 'pending' ? ' · waiting for approval' : st === 'rejected' ? ' · not approved by the head of department' : ''; return `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-dpk="${d.id}" ${st === 'approved' || st === 'pending' ? 'checked' : ''}> ${esc(d.name)}<small>${note}</small></label>`; }).join('')}</div><div class="row" style="margin-top:10px"><button class="btn gold" id="myDeptSave">Send request</button></div></div>`; };
 const claimChoices = did => { const out = [], sc = deptScope(), use = sc ? (did ? sc.filter(d => d.id === did) : sc) : null;
-  const ok = (c, n) => !use || use.some(d => d.subjects.some(x => U0(x) === U0(n)) && (!d.classes.length || d.classes.includes(c.id)));
+  const ok = (c, n) => !use || use.some(d => d.subjects.some(x => U0(x) === U0(n)) && d.classes.includes(c.id));
   S.classes.forEach(c => { const have = S.subjects.filter(x => x.class_id === c.id);
     have.forEach(x => { if (!x.teacher_id && listed(x.name) && ok(c, x.name)) out.push({ v: 'e:' + x.id, t: `${classLabel(c)} — ${x.name}` }); });
     const used = new Set(have.map(x => x.position)); let free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !used.has(n));
     subjectList().filter(n => !have.some(x => U0(x.name) === n) && ok(c, n)).forEach(n => { if (free.length) out.push({ v: 'n:' + c.id + ':' + n, t: `${classLabel(c)} — ${n}` }); }); });
   return out; };
 const claimCard = () => { if (role() !== 'teacher') return ''; const sc = deptScope(), pick = deptPickCard();
-  if (sc && !sc.length) return pick + `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}<p class="muted">Choose your department above and save. Then you can pick the subjects and classes you will record from it.</p></div>`;
+  if (sc && !sc.length) return pick + `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}<p class="muted">Choose your department above and send your request. Once the head of department approves it, you can choose the classes you teach from it and enter their results.</p></div>`;
   const did = sc && sc.some(d => d.id === S._claimDept) ? S._claimDept : '', ch = claimChoices(did);
   const dsel = sc && sc.length > 1 ? `<div class="field"><label>Department</label><select id="claimDept"><option value="">All my departments</option>${sc.map(d => `<option value="${d.id}" ${d.id === did ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>` : '';
   const note = sc ? `Showing the subjects and classes in ${(did ? sc.filter(d => d.id === did) : sc).map(d => esc(d.name)).join(' and ')}.` : 'Choose any class and subject from your school\'s subject list.';
-  const none = sc ? 'No open subjects here yet. Ask your administrator to add subjects and classes to this department.' : 'No subjects are available. Ask your head teacher or administrator to add subjects to the school subject list.';
+  const none = sc ? 'No open subjects here yet. Ask your head of department to add the classes to the department.' : 'No subjects are available. Ask your head teacher or administrator to add subjects to the school subject list.';
   return pick + `<div class="card noprint"><h2>Select a subject you teach</h2>${mySubjectsList()}${dsel}${ch.length ? `<div class="row"><select id="claimSel">${ch.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('')}</select><button class="btn gold" id="claimBtn">Add to my subjects</button></div><p class="muted">${note}</p>` : `<p class="muted">${none}</p>`}</div>`; };
 document.addEventListener('change', e => { const t = e.target;
   if (t.matches && t.matches('[data-dpk]')) { if (t.closest('#myDeptBox').querySelectorAll('[data-dpk]:checked').length > MAX_DEPTS) { t.checked = false; toast(`You can belong to at most ${MAX_DEPTS} departments`, true); } return; }
@@ -758,7 +771,11 @@ document.addEventListener('click', e => { if (!e.target.closest('#myDeptSave')) 
   guard(async () => { const ids = [...$$('#myDeptBox [data-dpk]:checked')].map(x => x.dataset.dpk);
     if (!ids.length) return toast('Choose at least one department', true);
     if (ids.length > MAX_DEPTS) return toast(`You can belong to at most ${MAX_DEPTS} departments`, true);
-    await saveMember(S.profile.id, ids); if (!ids.includes(S._claimDept)) S._claimDept = ''; toast('Departments saved'); route(); }); });
+    const me = S.profile.id, approved = myDepts(me); let sent = 0;
+    const keep = approved.filter(i => ids.includes(i)); if (keep.length !== approved.length) await saveMember(me, keep);
+    for (const did of ids) if (!approved.includes(did) && reqStatus(me, did) !== 'pending') { await saveRequest(me, did, 'pending'); sent++; }
+    for (const d of (S.depts || [])) if (!ids.includes(d.id) && reqStatus(me, d.id) === 'pending') await saveRequest(me, d.id, 'cancelled');
+    if (!myDepts(me).includes(S._claimDept)) S._claimDept = ''; toast(sent ? 'Request sent. The head of department will approve it.' : 'Departments saved'); route(); }); });
 document.addEventListener('click', e => {
   const rel = e.target.closest('[data-release]');
   if (rel) { e.preventDefault(); const id = rel.dataset.release; guard(async () => {
@@ -769,11 +786,25 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#claimBtn')) return;
   guard(async () => {
     const v = $('#claimSel').value, me = S.profile.id; if (!v) return toast('Choose a subject first', true);
-    if (v.startsWith('n:')) { const [, cid, ...nm] = v.split(':'); const name = nm.join(':'); const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)); const pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n));
-      await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: me }, 'class_id,position'); }
-    else { const id = v.slice(2); const cur = S.subjects.find(x => x.id === id);
-      if (LIVE) { let r = cur && !cur.teacher_id ? await sb.rpc('claim_subject', { p_id: id }) : { error: true }; if (r.error) { r = await sb.from('class_subjects').update({ teacher_id: me }).eq('id', id); if (r.error) throw r.error; } }
-      else await DB.update('class_subjects', id, { teacher_id: me }); }
+    const taken = 'This subject has already been selected by another teacher in this class. Only one teacher can take a subject in a class.';
+    /* always check the latest data first, so two teachers cannot both take the same subject */
+    await loadSchoolData();
+    if (deptScope() && !claimChoices('').some(o => o.v === v)) { toast('You can only choose classes and subjects in your own department, and only ones no other teacher has taken.', true); return route(); }
+    let cid, name, id = null;
+    if (v.startsWith('n:')) { const parts = v.split(':'); cid = parts[1]; name = parts.slice(2).join(':'); }
+    else { id = v.slice(2); const row = S.subjects.find(x => x.id === id); if (!row) { toast('That subject is no longer available', true); return route(); } cid = row.class_id; name = row.name; }
+    const ex = S.subjects.find(x => x.class_id === cid && U0(x.name) === U0(name));
+    if (ex && ex.teacher_id === me) { toast('This subject is already in your list'); return route(); }
+    if (ex && ex.teacher_id) { toast(taken, true); return route(); }
+    if (ex) id = ex.id;
+    if (!id) {
+      const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)); const pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n));
+      if (!pos) throw new Error('This class already has 9 subjects.');
+      await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: me }, 'class_id,position');
+    } else if (LIVE) {
+      let r = await sb.rpc('claim_subject', { p_id: id });
+      if (r.error) { r = await sb.from('class_subjects').update({ teacher_id: me }).eq('id', id).is('teacher_id', null).select(); if (r.error) throw r.error; if (!r.data || !r.data.length) throw new Error(taken); }
+    } else await DB.update('class_subjects', id, { teacher_id: me });
     await loadSchoolData(); toast('Subject added'); route();
   });
 });
@@ -788,12 +819,15 @@ function canEditSubject(sub, cls) {
 }
 function classRows(cid, map = S.results) {
   const subs = subjectsOf(cid);
-  return learnersOf(cid).map(l => ({
+  const rows = learnersOf(cid).map(l => ({
     id: l.id, sn: l.sn, name: fullName(l), surname: l.surname, forenames: l.forenames, sex: l.sex,
     marks: subs.map(s => { const r = map.get(l.id + '|' + s.id); return !r ? null : (r.absent ? 'AB' : (r.mark === null || r.mark === undefined ? null : Number(r.mark))); })
   }));
+  /* a learner with no mark in a subject that others in the class have written is treated as absent (AB) automatically */
+  subs.forEach((s, i) => { if (rows.some(r => r.marks[i] !== null)) rows.forEach(r => { if (r.marks[i] === null) r.marks[i] = 'AB'; }); });
+  return rows;
 }
-const computedClass = (cid, map) => { const c = S.classes.find(x => x.id === cid); return computeClass(classRows(cid, map), c ? +c.form : 3, scaleArr()); };
+const computedClass = (cid, map) => { const c = S.classes.find(x => x.id === cid); return computeClass(classRows(cid, map), c ? +c.form : 3, scaleArr(), subjectsOf(cid).findIndex(x => /^\s*english/i.test(x.name || ''))); };
 
 /* ---------------- DEMO DATA (browser only; used when Supabase is not configured) ---------------- */
 function seedDemo() {
@@ -1514,21 +1548,70 @@ function makeStamp(name, dateISO, cfg) {
 const stampSrc = (cfg, school, issued) => !cfg || !cfg.on ? '' : (cfg.mode === 'image' && cfg.image ? cfg.image : makeStamp(school.name, issued, cfg));
 async function loadStamp(name) { try { const r = (await DB.select('site_images', { kind: 'stamp', title: name })).pop(); return jparse(r); } catch { return null; } }
 async function saveStamp(cfg) { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); await DB.insert('site_images', { kind: 'stamp', title: S.school.name, data: JSON.stringify(cfg) }); _media = null; S.stamp = cfg; }
-function slipHTML(d) {
-  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, size, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox" src="${stSrc}" alt="">` : '';
-  const f3 = true;
-  const trs = subs.map((s, i) => { const m = comp.marks ? comp.marks[i] : d.marks[i]; const g = gradeOf(m, scale);
-    return `<tr><td>${esc(s)}</td><td class="n">${m === 'AB' ? 'ABSENT' : (g ?? '')}</td><td>${m === 'AB' || g == null ? '' : esc(levelOf(g, scale))}</td><td>${g == null ? '' : esc(commentOf(g, scale))}</td></tr>`; }).join('');
-  return `<div class="slip"><div class="hd"><img class="coa-s" src="${COA}" alt=""><b>REPUBLIC OF ZAMBIA</b><b>MINISTRY OF EDUCATION</b>${school.district ? `<b>${esc(school.district.toUpperCase())} DISTRICT</b>` : ''}<div class="s">${esc((school.name || '').toUpperCase())}</div></div>
-  <h3>TERM ${term} RESULTS</h3>
-  <div class="meta"><div><span>NAME:</span><b>${esc(fullName(learner))}</b></div><div><span>CLASS:</span><b>Form ${form} ${esc(cls)}</b></div><div><span>SEX:</span><b>${learner.sex || ''}</b></div><div><span>YEAR:</span><b>${year}</b></div>
-  <div><span>SUBS SAT:</span><b>${comp.sat}</b></div><div><span>TERM:</span><b>${term}</b></div><div><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div><span>POINTS:</span><b>${ptsShow(comp.points)}${comp.points == null ? '' : ' points'}</b></div>
-  <div><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div><span>POSITION:</span><b>${comp.position} / ${size}</b></div><div><span>RESULT:</span><b class="${comp.achieved ? 'res-ok' : 'res-bad'}">${comp.result}</b></div><div><span>Next term opens:</span><b>${fmtDate(next)}</b></div></div>
-  <table><thead><tr><th>SUBJECT</th><th class="n">GRADE</th><th>COMPETENCE LEVEL</th><th>REMARK</th></tr></thead><tbody>${trs}</tbody></table>
-  <div class="cm"><b>Class teacher's comment:</b> ${esc(teacherComment(+form, comp))}</div><div class="cm"><b>Head teacher's comment:</b> ${esc(headComment(+form, comp))}</div>
-  <div class="sig" ${stampImg ? 'style="margin-top:84px"' : ''}><div>Class teacher: ${esc(classTeacher || '')}</div><div>Head teacher: ${esc(head || '')}</div><div>Date issued: ${fmtDate(issued)}</div></div>${stampImg}</div>`;
+/* ---- report card in the official Ministry layout ---- */
+function classStats(rows, n) {
+  const sat = [], avg = [];
+  for (let i = 0; i < n; i++) { const v = rows.map(r => r.marks[i]).filter(isNum); sat.push(v.length); avg.push(v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null); }
+  return { sat, avg };
 }
-const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id) });
+function subjComment(m, scale, k = 0) {
+  if (m === 'AB') return 'You were missed! Catch up on the work you missed and sit the next assessment. We know you can shine.';
+  const g = gradeOf(m, scale); if (g == null) return '';
+  const pick = arr => arr[(Math.round(m) + k) % arr.length];
+  const min = gr => { const x = scale.find(y => +y.grade === gr); return x ? +x.min_mark : null; };
+  if (g === 1) return m >= (min(1) ?? 70) + 10
+    ? pick(['Brilliant! You shine like a star in this subject. Keep soaring and inspiring others.', 'Magnificent work! Your hard work is blossoming beautifully. Keep reaching for the sky.', 'Truly outstanding! You are a shining example of excellence. Keep up the superb effort.', 'A splendid performance! Your dedication sparkles. Keep climbing higher.'])
+    : pick(['Excellent work! You are doing wonderfully. Keep aiming even higher.', 'Splendid effort! Your hard work is clearly paying off. Keep shining.', 'Very well done! You grow stronger every day. Keep reaching higher.']);
+  const need = Math.max(1, Math.ceil(min(g - 1) - m)), more = `Need ${need} more mark${need === 1 ? '' : 's'} for Grade ${g - 1}.`;
+  const lvl = levelOf(g, scale), nxt = levelOf(g - 1, scale);
+  if (g === 5) return pick(['Do not lose heart - every great learner started where you are. With daily practice and your teacher\'s help, you will rise.', 'There is hope and a bright path ahead. Keep trying, revise a little every day and ask for help - you will grow.']) + ` ${more}`;
+  return need <= 5
+    ? `${lvl}, nearly ${nxt}! You are so close - one more push and you will rise. ${more}`
+    : pick([`${lvl} work - you are climbing beautifully. Revise the weak topics and you will go higher. ${more}`, `${lvl}. You have a good foundation to build on. Keep practising with confidence. ${more}`]);
+}
+function slipComments(comp, weak) {
+  const list = weak.length > 1 ? weak.slice(0, -1).join(', ') + ' and ' + weak[weak.length - 1] : (weak[0] || ''), k = (+comp.points || 0) + (+comp.position || 0), pick = arr => arr[k % arr.length];
+  if (comp.achieved) {
+    const pts = comp.points;
+    const teacher = pts <= 12
+      ? pick(['Congratulations on a truly dazzling performance! You shine like a star, and your hard work is a gift to your class. Keep soaring, for your light inspires others to reach higher.', 'What a magnificent result! Your dedication has blossomed beautifully. Keep working hard and keep shining, so that many others will follow your example.'])
+      : pts <= 24
+        ? pick(['Congratulations on a wonderful result! Your efforts are bearing sweet fruit. Keep working hard and aim for the stars, for your example lights the way for others.', 'Well done on passing so splendidly! You are climbing steadily towards greatness. Keep up the hard work and inspire your classmates along the way.'])
+        : pick(['Congratulations, you have passed! Every step you take is a victory worth celebrating. Keep working hard and you will rise even higher, and your journey will inspire others.', 'You have passed, and we are proud of you! Like a seed that grows into a tall tree, your effort will carry you higher still. Keep working hard and inspire others.']);
+    const head = pick(['A truly pleasing and brilliant result! Your hard work shines brightly for the whole school to see. Continue to climb higher and keep inspiring others. Congratulations!', 'Congratulations on this splendid achievement! You are a credit to your family and your school. Keep the fire of hard work burning so that others are inspired by your example.']);
+    return { teacher, head };
+  }
+  const areas = list ? ` Give a little extra time to ${list}. Ask for help and you will grow strong.` : ' Keep practising and ask for help, and you will grow strong.';
+  return {
+    teacher: pick(['Every sunrise brings a new chance, and your best days are still ahead. You have the strength to rise, and we believe in you.' + (list ? ` With extra effort and practice in ${list}, you will blossom next term.` : ' With extra effort and practice, you will blossom next term.'), 'Do not be discouraged - even the mighty oak began as a small seed. Your story is only beginning.' + areas]),
+    head: pick(['Every learner carries a bright light within, and yours is only waiting to shine. ' + (list ? `Work extra hard in ${list}, ` : 'Work extra hard, ') + 'ask your teachers for help, and keep trying. The best is yet to come - do not give up!', 'Hope is never lost: with courage, patience and daily practice, you will rise. ' + (list ? `Give special attention to ${list}, ` : 'Give your studies special attention, ') + 'and walk boldly into the next term. We believe in you.'])
+  };
+}
+const dmy = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-'); };
+const longDate = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
+function slipHTML(d) {
+  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox" src="${stSrc}" alt="">` : '';
+  const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
+  const rowsH = subs.map((sn, i) => {
+    const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
+    if (m === 'AB' || (g != null && g >= 4)) weak.push(sn);
+    const t = k => { const v = asm ? asm[k][i] : ''; return v === '' || v == null ? '-' : v; };
+    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td>${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(subjComment(m, scale, i))}</td></tr>`;
+  });
+  while (rowsH.length < 9) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
+  const weakSorted = [...weak], cm = slipComments(comp, weakSorted), ok = comp.achieved;
+  const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
+  return `<div class="slip rc"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
+  <div class="rc-bar">TERM ${term} RESULTS</div>
+  <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
+  <div class="c"><div class="r"><span>CLASS</span><b>Form ${form} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
+  <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
+  <div class="rc-box"><div class="t">Class Teacher's Comment:</div><div class="b">${esc(cm.teacher)}</div><div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.length ? esc(weakSorted.join(', ')) : ''}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
+  <div class="rc-box hdbox"><div class="t">Head Teachers Comment:</div><div class="b">${esc(cm.head)}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
+  <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average</div>
+  <div class="rc-ft"><span>Republic of Zambia.${phone ? ` For assistance: Call ${esc(phone)}` : ''}</span><span>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
+}
+const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id), stats: classStats(rows, subjectsOf(c.id).length) });
 PAGE_FN.print = async () => {
   S.stamp = await loadStamp(S.school.name);
   const c = curClass(); const head = pageHead('Report Forms', 'Print one learner, selected learners or the whole class.') + ctxBar(); if (!c) return head + needClass();
@@ -2067,11 +2150,14 @@ async function loadDepts() {
     const r = (await DB.select('audit_log', { school_id: sid, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))); return r[r.length - 1];
   };
   const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch { return []; } };
-  const [last, rows] = await Promise.all([cfg().catch(e => { console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem()]);
+  const reqs = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.request' }); } catch { return []; } };
+  const [last, rows, rq] = await Promise.all([cfg().catch(e => { console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
   S.deptMem = {};
   rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
+  S.deptReq = {};
+  rq.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id && j.dept_id) S.deptReq[j.teacher_id + '|' + j.dept_id] = j.status || ''; } catch { } });
   const ids = new Set(S.depts.map(d => d.id)); Object.keys(S.deptMem).forEach(k => { S.deptMem[k] = S.deptMem[k].filter(i => ids.has(i)); });
 }
 /* loads everything the Departments page needs in parallel; marks/locks are cached for 60 seconds */
@@ -2091,9 +2177,12 @@ PAGE_FN.departments = async () => {
   const dName = id => (S.depts.find(x => x.id === id) || {}).name;
   const dl = p => myDepts(p.id).map(dName).filter(Boolean).join(', ');
   const other = (v, me) => S.depts.find(d => d.id !== me && d.subjects.includes(v));
+  const anyHod = S.depts.some(isHodOf);
   const card = d => {
+    const hod = isHodOf(d);
     const cls = d.classes.map(id => S.classes.find(c => c.id === id)).filter(Boolean), learners = cls.reduce((n, c) => n + learnersOf(c.id).length, 0);
     const mem = teachers.filter(p => myDepts(p.id).includes(d.id));
+    const pend = teachers.filter(p => !mem.includes(p) && reqStatus(p.id, d.id) === 'pending');
     const rows = (d.classes.length || d.subjects.length) ? A.filter(x => (!d.classes.length || d.classes.includes(x.c.id)) && (!d.subjects.length || d.subjects.includes(U(x.s.name)))).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
     const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
     const clsOpts = clsAll.filter(c => !d.classes.includes(c.id)).map(c => [c.id, classLabel(c)]);
@@ -2104,12 +2193,13 @@ PAGE_FN.departments = async () => {
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${cls.length} class(es) · ${learners} learners · ${d.subjects.length} subject(s) · ${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${teacherOpts(d.head)}</select>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
-    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${adm ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${adm ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department when they sign in, or you can add them here.</span>'}</div>
-    ${adm ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
+    ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
+    ${hod ? `<div class="dp-sec"><b>Requests to join this department</b>${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span><button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button></div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
     <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm ? 'has-x' : ''}">${esc(n)}${adm ? `<button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
     ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">Add subject</button></div>` : ''}</div>
-    <div class="dp-sec"><b>Classes in this department</b><div class="chips">${cls.map(c => `<span class="chip cl ${adm ? 'has-x' : ''}">${esc(classLabel(c))}${adm ? `<button data-act="rmcls" data-v="${c.id}" aria-label="Remove ${esc(classLabel(c))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No classes yet (teachers can then pick any class).</span>'}</div>
-    ${adm ? `<div class="dp-add noprint"><select data-pick="cls">${optList(clsOpts, '', '— choose a class —')}</select><button class="btn gold sm" data-act="addcls">Add class</button></div>` : ''}</div>
+    <div class="dp-sec"><b>Classes in this department</b><div class="chips">${cls.map(c => `<span class="chip cl ${hod ? 'has-x' : ''}">${esc(classLabel(c))}${hod ? `<button data-act="rmcls" data-v="${c.id}" aria-label="Remove ${esc(classLabel(c))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No classes yet. The head of department adds the classes teachers can choose from.</span>'}</div>
+    ${hod ? `<div class="dp-add noprint"><select data-pick="cls">${optList(clsOpts, '', '— choose a class —')}</select><button class="btn gold sm" data-act="addcls">Add class</button></div>` : ''}</div>
     <div class="dp-sec"><b>Subject allocations</b>
     ${rows.length ? `<div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th>CLASS</th><th>TEACHER</th><th class="n">MARKS ENTERED</th><th>STATUS</th>${ed ? '<th class="noprint"></th>' : ''}</tr></thead><tbody>${rows.map(x => `<tr data-sid="${x.s.id}"><td><b>${esc(x.s.name)}</b></td><td>${esc(classLabel(x.c))}</td><td>${ed ? `<select data-act="alloc-t">${tOpts(x.s.teacher_id)}</select>` : (esc(staffName(x.s.teacher_id)) || '—')}</td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td>${ed ? `<td class="noprint">${x.s.teacher_id ? '<button class="btn danger sm" data-act="alloc-rm">Remove</button>' : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No allocations yet.</p>'}
     ${ed ? (d.subjects.length && mem.length ? `<div class="dp-add noprint"><select data-pick="asub">${optList(d.subjects.map(n => [n, n]), '', '— subject —')}</select><select data-pick="acls">${optList(aCls.map(c => [c.id, classLabel(c)]), '', '— class —')}</select><select data-pick="atch">${optList(mem.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), '', '— teacher —')}</select><button class="btn gold sm" data-act="alloc-add">Add allocation</button></div>` : '<p class="muted noprint" style="margin:6px 0 0">Add at least one subject and one teacher to this department to create allocations.</p>') : ''}</div>
@@ -2119,16 +2209,16 @@ PAGE_FN.departments = async () => {
   return pageHead('Departments', `${esc(S.school.name)} · departments, their teachers, subjects, classes and allocations`) +
     (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers, subjects and classes.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
-    (S.depts.length && (freeSubs.length || freeCls.length || (adm && noDept.length)) ? `<div class="card"><h2>Not in a department yet</h2>${freeSubs.length ? `<div class="dp-sec" style="margin-top:0"><b>Subjects (teachers cannot pick these until added to a department)</b><div class="chips">${freeSubs.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div></div>` : ''}${freeCls.length ? `<div class="dp-sec"><b>Classes</b><div class="chips">${freeCls.map(c => `<span class="chip cl">${esc(classLabel(c))}</span>`).join('')}</div></div>` : ''}${adm && noDept.length ? `<div class="dp-sec"><b>Teachers who have not chosen a department</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div>` : ''}</div>` : '');
+    (S.depts.length && (freeSubs.length || freeCls.length || ((adm || anyHod) && noDept.length)) ? `<div class="card"><h2>Not in a department yet</h2>${freeSubs.length ? `<div class="dp-sec" style="margin-top:0"><b>Subjects (teachers cannot pick these until added to a department)</b><div class="chips">${freeSubs.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div></div>` : ''}${freeCls.length ? `<div class="dp-sec"><b>Classes</b><div class="chips">${freeCls.map(c => `<span class="chip cl">${esc(classLabel(c))}</span>`).join('')}</div></div>` : ''}${(adm || anyHod) && noDept.length ? `<div class="dp-sec"><b>Teachers not in a department yet (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div>` : ''}</div>` : '');
 };
 PAGE_AFTER.departments = el => {
-  if (!isAdmin()) return;
+  if (!isAdmin() && !S.depts.some(isHodOf)) return;
   const U = n => String(n || '').trim().toUpperCase(), ed = isAdmin() && can('edit_subjects');
   const commit = msg => guard(async () => { try { await saveDepts(); } catch (e) { await loadDepts(); throw e; } toast(msg); route(); });
   const run = (msg, fn) => guard(async () => { await fn(); toast(msg); route(); });
   const add = $('#dpAdd', el), nm = $('#dpName', el);
   const addDept = () => { const n = nm.value.trim(); if (!n) return toast('Type the department name first', true); if (S.depts.some(d => U(d.name) === U(n))) return toast('That department already exists', true); S.depts.push({ id: dpId(), name: n, head: '', subjects: [], classes: [] }); commit('Department added'); };
-  add.onclick = addDept; nm.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addDept(); } };
+  if (add && nm) { add.onclick = addDept; nm.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addDept(); } }; }
   const dOf = t => S.depts.find(d => d.id === t.closest('.dp').dataset.d);
   const allocate = async (cid, name, tid) => {
     const ex = S.subjects.find(x => x.class_id === cid && U(x.name) === U(name));
@@ -2137,15 +2227,21 @@ PAGE_AFTER.departments = el => {
     await loadSchoolData();
   };
   el.addEventListener('change', e => {
+    if (!isAdmin()) return;
     const h = e.target.closest('[data-act="hod"]'); if (h && el.contains(h)) { const d = dOf(h); if (d) { d.head = h.value; commit('Head of department saved'); } return; }
     const t = e.target.closest('[data-act="alloc-t"]'); if (t && el.contains(t) && ed) { const sid = t.closest('tr').dataset.sid; run(t.value ? 'Teacher allocated' : 'Allocation removed', async () => { await DB.update('class_subjects', sid, { teacher_id: t.value || null }); await loadSchoolData(); }); }
   });
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || !b.closest('.dp')) return; const d = dOf(b), act = b.dataset.act; if (!d) return;
     const pick = k => $(`[data-pick="${k}"]`, b.closest('.dp')).value;
+    /* who may do what: the administrator sets up departments and heads; only the head of a department admits its teachers and adds its classes */
+    if (['ren', 'rmdept', 'addsub', 'rmsub', 'alloc-add', 'alloc-rm'].includes(act) && !isAdmin()) return toast('Only the administrator can do this', true);
+    if (['addmem', 'rmmem', 'addcls', 'rmcls', 'approve', 'reject'].includes(act) && !isHodOf(d)) return toast('Only the head of this department can add or remove its teachers and classes', true);
     if (act === 'ren') { const n = (prompt('Department name', d.name) || '').trim(); if (!n || n === d.name) return; if (S.depts.some(x => x !== d && U(x.name) === U(n))) return toast('That name is already used', true); d.name = n; return commit('Department renamed'); }
     if (act === 'rmdept') { if (!await confirmBox(`Remove the ${d.name} department? Its teachers, subjects and classes are not deleted, they just stop belonging to it.`, 'Remove department')) return; S.depts = S.depts.filter(x => x !== d); return commit('Department removed'); }
     if (act === 'addmem') { const tid = pick('mem'); if (!tid) return toast('Choose a teacher first', true); const cur = myDepts(tid); if (cur.length >= MAX_DEPTS) return toast(`That teacher is already in ${MAX_DEPTS} departments`, true); return run('Teacher added to ' + d.name, () => saveMember(tid, [...cur, d.id])); }
+    if (act === 'approve') { const tid = b.dataset.v, cur = myDepts(tid); if (!cur.includes(d.id) && cur.length >= MAX_DEPTS) return toast(`That teacher already belongs to ${MAX_DEPTS} departments`, true); return run('Teacher approved', async () => { if (!cur.includes(d.id)) await saveMember(tid, [...cur, d.id]); await saveRequest(tid, d.id, 'approved'); }); }
+    if (act === 'reject') { const tid = b.dataset.v; if (!await confirmBox('Reject this request? Do this if the teacher does not belong to your department.', 'Reject')) return; return run('Request rejected', () => saveRequest(tid, d.id, 'rejected')); }
     if (act === 'rmmem') { const tid = b.dataset.v; return run('Teacher removed from ' + d.name, () => saveMember(tid, myDepts(tid).filter(x => x !== d.id))); }
     if (act === 'addsub' || act === 'addcls') {
       const kind = act === 'addsub' ? 'subjects' : 'classes', v = pick(act === 'addsub' ? 'sub' : 'cls');
@@ -2890,7 +2986,7 @@ function renderParentPortal() {
     const rows = computeClass((d.class_marks || []).map(r => ({ id: r.id, sex: r.sex, marks: (r.marks || []).map(m => m === 'AB' ? 'AB' : (m === null ? null : Number(m))) })), form, sc.length ? sc : DEFAULT_SCALE);
     const me = rows.find(r => r.id === d.learner.id); if (!me || !me.marks.some(m => m !== null)) { $('#pmsg').textContent = `No results found for Term ${term}, ${year}`; $('#pout').innerHTML = ''; return; }
     const stamp = await loadStamp(d.school.name);
-    const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher });
+    const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher, stats: classStats(rows, d.subjects.length) });
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
     $('#pout').innerHTML = `<div class="row end noprint" style="margin-bottom:8px"><button class="btn ghost" id="pcsv">Download CSV</button><button class="btn ghost" id="pprint">Print</button><button class="btn gold" id="ppdf">Download PDF</button></div><div id="pslip">${html}</div>`;
     $('#pprint').onclick = () => printHTML(html);
@@ -3044,6 +3140,35 @@ body.phone .modal .mb{padding:12px}
 body.phone .slip{padding:12px;overflow-x:auto}
 body.phone .slip table{font-size:11px}
 body.phone .slip table th,body.phone .slip table td{white-space:normal;padding:4px 4px}
+
+/* Official report card layout */
+.slip.rc{padding:0;border:0;border-left:3px solid #1f3a5f;border-right:3px solid #1f3a5f;border-bottom:3px solid #1f3a5f;background:#fff;color:#1f3a5f;font-family:Calibri,Arial,sans-serif;max-width:820px;position:relative}
+.slip.rc .rc-hd{background:#1f3a5f;text-align:center;padding:10px 8px 12px;border:0;margin:0}
+.slip.rc .rc-hd .g{color:#e0b43a;font-weight:700;font-size:11px;letter-spacing:.04em}.slip.rc .rc-hd .w{color:#fff;font-weight:700;font-size:11px;margin-top:2px}.slip.rc .rc-hd .w2{color:#fff;font-weight:700;font-size:12px;margin-top:2px}.slip.rc .rc-hd .sn{color:#fff;font-weight:800;font-size:22px;margin-top:6px}
+.slip.rc .rc-bar{background:#c9a227;color:#1f3a5f;text-align:center;font-weight:800;font-size:12px;padding:6px;margin:0;letter-spacing:.04em}
+.slip.rc .rc-meta{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;padding:12px 20px 6px;font-size:11px}
+.slip.rc .rc-meta .r{display:grid;grid-template-columns:96px 1fr;align-items:center;padding:3px 0;border:0}
+.slip.rc .rc-meta span{font-weight:700;color:#4c6180;font-size:10.5px}.slip.rc .rc-meta b{color:#1f3a5f;font-size:12px}
+.slip.rc .rc-meta b.nm{background:#fff9e8;border-bottom:2px solid #c9a227;font-size:15px;padding:6px 10px;text-align:center;display:block}
+.slip.rc .rc-meta em{font-style:normal;margin-left:22px;font-weight:700}
+.slip.rc .rc-t{width:calc(100% - 28px);margin:6px 14px;border-collapse:collapse;font-size:11px}
+.slip.rc .rc-t th{background:#1f3a5f;color:#fff;padding:7px 4px;text-align:center;font-size:11px;border:1px solid #1f3a5f}
+.slip.rc .rc-t td{border:1px solid #c9d3e3;padding:6px 4px;text-align:center;white-space:normal;color:#1f3a5f;height:29px;padding:4px 4px}
+.slip.rc .rc-t tbody tr:nth-child(odd){background:#eef3fb}.slip.rc .rc-t tbody tr:nth-child(even){background:#fff}
+.slip.rc .rc-t td.sb{text-align:left;font-weight:700;padding-left:8px;width:12%}.slip.rc .rc-t td.gr{font-weight:800}
+.slip.rc .rc-t td.cmt{text-align:left;font-size:10px;line-height:1.25;width:36%}.slip.rc .rc-t th.cmh{width:36%}
+.slip.rc .rc-box{border:2px solid #1f3a5f;margin:12px 14px 0;position:relative;min-height:84px}
+.slip.rc .rc-box .t{background:#eef3fb;font-weight:800;font-size:11px;padding:5px 12px}.slip.rc .rc-box .b{font-size:11.5px;padding:6px 14px;min-height:34px;color:#1f3a5f}
+.slip.rc .rc-box .sg{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:8px 14px 10px}
+.slip.rc .rc-box .gw{font-size:10px;color:#4c6180;flex:1}.slip.rc .rc-box .gw b{font-weight:700}
+.slip.rc .rc-box .nm2{text-align:right;font-weight:800;font-size:12px}.slip.rc .rc-box .nm2 i{display:block}.slip.rc .rc-box .nm2 small{display:block;font-weight:400;color:#6b7c96;font-size:10px;margin-top:2px}
+.slip.rc .hdbox{min-height:100px}
+.slip.rc .stampbox{position:absolute;left:auto;right:150px;bottom:2px;top:auto;width:132px;margin:0;transform:rotate(-8deg)}
+.slip.rc .rc-key{font-size:9px;color:#4c6180;padding:6px 18px 8px;line-height:1.5}
+.slip.rc .rc-ft{display:flex;justify-content:space-between;font-size:9px;color:#6b7c96;padding:6px 6px 8px;border-top:3px solid #1f3a5f}
+.slip.rc .res-ok{color:#1f3a5f}.slip.rc .res-bad{color:#b3261e}
+@media print{.slip.rc{border-left:3px solid #1f3a5f;border-right:3px solid #1f3a5f;border-bottom:3px solid #1f3a5f}.slip.rc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+body.phone .slip.rc{padding:0}body.phone .slip.rc .rc-t{font-size:9px}
 
 /* ===== B table as cards on phones ===== */
 @media(max-width:860px){
