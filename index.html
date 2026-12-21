@@ -559,6 +559,16 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE, engIdx = 0) {
   const passed = grades.filter(g => g !== null && g < failGrade).length;
   const top6 = nums.filter(m => m !== null).sort((a, b) => b - a).slice(0, 6);
   const total = top6.reduce((a, b) => a + b, 0);        // "MARKS" = best six marks
+  /* PRIMARY (ECZ): points = total of the grades in every subject (lower is better); a learner is certified and progresses
+     only with at least 40% (grade 4 or better) in four subjects, one of which must be English */
+  if (+form >= 10) {
+    const full = grades.length > 0 && grades.every(g => g !== null);
+    const pts = full ? grades.reduce((a, b) => a + b, 0) : null;
+    const engOk = engIdx < 0 || (grades[engIdx] != null && grades[engIdx] < failGrade);
+    const ach = passed >= 4 && engOk;
+    return { grades, sat, passed, failed: sat - passed + absent, total: round1(total), points: pts, achieved: ach,
+             key: pts === null ? -2000 + passed : ach ? -pts : -1000 - pts, result: ach ? RES_OK : RES_NO };
+  }
   /* POINTS = English grade + best 5 other grades, always a plain number (six Grade 1s = 6 points); pass/fail is decided separately */
   let points = null, noFailInSix = false;
   {
@@ -684,7 +694,7 @@ const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
 const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
 const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => nameOrder(fullName(a), fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
 const nameOrder = new Intl.Collator().compare;
-const subjectList = () => [...new Set(((S.school && S.school.subject_list) || []).flatMap(x => String(x || '').split(/[,;\n]+/)).map(x => x.trim().toUpperCase()).filter(Boolean))];
+const subjectList = () => { const l = [...new Set(((S.school && S.school.subject_list) || []).flatMap(x => String(x || '').split(/[,;\n]+/)).map(x => x.trim().toUpperCase()).filter(Boolean))]; return l.length ? l : (isPrimarySchool() ? PRIMARY_SUBJECTS.map(x => x.toUpperCase()) : l); };
 const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
@@ -767,7 +777,12 @@ document.addEventListener('click', e => {
   });
 });
 const staffName = id => { const p = S.staff.find(x => x.id === id); return p ? p.full_name : ''; };
-const classLabel = c => c ? `Form ${c.form} ${c.name}` : '';
+/* Primary schools: classes are stored as form 11-17 and shown as Grade 1-7; secondary classes stay Form 1-5 */
+const formName = f => +f >= 10 ? 'Grade ' + (+f - 10) : 'Form ' + f;
+const isPrimarySchool = () => !!(S.school && S.school.level === 'primary') || (S.classes || []).some(c => +c.form >= 10);
+const PRIMARY_SUBJECTS = ['English Language', 'Social Studies', 'Mathematics', 'Science', 'Zambian Languages', 'Expressive Arts', 'Physical Education', 'Technology Studies'];
+const formOptions = () => isPrimarySchool() ? [1, 2, 3, 4, 5, 6, 7].map(n => [10 + n, 'Grade ' + n]) : [1, 2, 3, 4, 5].map(f => [f, 'Form ' + f]);
+const classLabel = c => c ? `${formName(c.form)} ${c.name}` : '';
 const classTermOf = (cid, term, year) => S.classTerms.find(x => x.class_id === cid && +x.term === +term && +x.year === +year) || {};
 function canEditSubject(sub, cls) {
   if (!S.profile) return false;
@@ -851,7 +866,9 @@ const DB = {
       });
       demoSave(); return out;
     }
-    const { data, error } = await sb.from(t).insert(rows).select(); if (error) throw error; return data;
+    let { data, error } = await sb.from(t).insert(rows).select();
+    if (error && t === 'schools' && /level/i.test(error.message || '')) { rows = rows.map(r => { const o = { ...r }; delete o.level; return o; }); ({ data, error } = await sb.from(t).insert(rows).select()); toast('School saved, but its type (primary or secondary) could not be stored. Run the one-line SQL that adds the "level" column.', true); }
+    if (error) throw error; return data;
   },
   async upsert(t, rows, onConflict) {
     if (t === 'results') S._allKey = null;
@@ -868,7 +885,9 @@ const DB = {
   },
   async update(t, id, patch) {
     if (!LIVE) { const r = demo[t].find(x => x.id === id); if (r) Object.assign(r, patch); demoSave(); return r; }
-    const { data, error } = await sb.from(t).update(patch).eq('id', id).select(); if (error) throw error; return data[0];
+    let { data, error } = await sb.from(t).update(patch).eq('id', id).select();
+    if (error && t === 'schools' && /level/i.test(error.message || '')) { const rest = { ...patch }; delete rest.level; ({ data, error } = await sb.from(t).update(rest).eq('id', id).select()); toast('Saved, but the school type could not be stored. Run the one-line SQL that adds the "level" column.', true); }
+    if (error) throw error; return data[0];
   },
   async remove(t, id) {
     if (!LIVE) { demo[t] = demo[t].filter(x => x.id !== id); if (t === 'classes') ['class_subjects', 'learners', 'class_terms'].forEach(k => demo[k] = demo[k].filter(x => x.class_id !== id)); if (t === 'learners') demo.results = demo.results.filter(x => x.learner_id !== id); if (t === 'class_subjects') demo.results = demo.results.filter(x => x.subject_id !== id); if (t === 'schools') Object.keys(demo).forEach(k => { if (k !== 'schools' && k !== 'profiles') demo[k] = demo[k].filter(x => x.school_id !== id); }); demoSave(); return; }
@@ -1215,11 +1234,11 @@ function cpStatsHTML(D) {
   const forms = [...D.byForm.keys()].sort((a, b) => a - b);
   const pie1 = pieSVG([{ label: RES_OK, value: T.p, color: '#2E7D32' }, { label: RES_NO, value: T.n - T.p, color: '#C62828' }]);
   const pie2 = pieSVG(D.grades.map((v, i) => ({ label: 'Grade ' + (i + 1), value: v, color: GRADE_COL[i] })));
-  const pie3 = pieSVG(forms.filter(f => D.byForm.get(f).some(x => x.ach > 0)).map((f, i) => ({ label: 'Form ' + f, value: D.byForm.get(f).reduce((a, x) => a + x.ach, 0), color: CH_PAL[i % CH_PAL.length] })));
+  const pie3 = pieSVG(forms.filter(f => D.byForm.get(f).some(x => x.ach > 0)).map((f, i) => ({ label: formName(f), value: D.byForm.get(f).reduce((a, x) => a + x.ach, 0), color: CH_PAL[i % CH_PAL.length] })));
   const bar1 = barSVG(D.classes.map(x => ({ label: x.label, vals: [x.rate], colors: [x.rate == null ? '#9fb0c6' : x.rate >= 60 ? '#2E7D32' : x.rate >= 40 ? '#E0A043' : '#C62828'] })), [{ name: 'Pass rate', color: '#2E7D32' }], { unit: '%' });
   const sj = [...D.subjects.values()].filter(x => x.sat).map(x => ({ label: x.name, vals: [x.sum / x.sat], colors: ['#1F3A5F'] }));
   const bar2 = barSVG(sj, [{ name: 'Average grade (lower is better)', color: '#1F3A5F' }], { unit: '' });
-  const bar3 = barSVG(forms.map(f => { const L = D.byForm.get(f); const w = k => { const n = L.reduce((a, x) => a + x[k + 'N'], 0); return n ? L.reduce((a, x) => a + (x[k + 'Rate'] || 0) * x[k + 'N'], 0) / n : null; }; return { label: 'Form ' + f, vals: [w('boys'), w('girls')] }; }),
+  const bar3 = barSVG(forms.map(f => { const L = D.byForm.get(f); const w = k => { const n = L.reduce((a, x) => a + x[k + 'N'], 0); return n ? L.reduce((a, x) => a + (x[k + 'Rate'] || 0) * x[k + 'N'], 0) / n : null; }; return { label: formName(f), vals: [w('boys'), w('girls')] }; }),
     [{ name: 'Boys', color: '#1F3A5F' }, { name: 'Girls', color: '#E0A043' }], { unit: '%' });
   return `<div class="card cp-sec" id="cpStats"><h2>School performance statistics</h2><p class="muted">Term ${S.ctx.term}, ${S.ctx.year} · ${T.n} learners assessed · school pass rate ${f1(T.n ? T.p / T.n * 100 : null)}.</p>
   <div class="cp-grid3"><div class="cp-ch"><h3>Competences achieved vs not achieved</h3>${pie1}</div><div class="cp-ch"><h3>Grades awarded (all subjects)</h3>${pie2}</div><div class="cp-ch"><h3>Share of achievers by form</h3>${pie3}</div></div>
@@ -1236,7 +1255,7 @@ function cpCompareHTML(D) {
   const L = D.byForm.get(CP.form); if (!L.some(x => x.c.id === CP.a)) CP.a = L[0].c.id; if (!L.some(x => x.c.id === CP.b) || CP.b === CP.a) CP.b = (L.find(x => x.c.id !== CP.a) || L[1]).c.id;
   const opt = (arr, sel) => arr.map(x => `<option value="${x.c.id}" ${x.c.id === sel ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
   return head + `<p class="muted">Pick a form, then two classes from that form. Classes of different forms are never compared.</p>
-  <div class="cp-ctl"><label>Form<select id="cmpForm">${forms.map(f => `<option value="${f}" ${f === CP.form ? 'selected' : ''}>Form ${f}</option>`).join('')}</select></label>
+  <div class="cp-ctl"><label>Form<select id="cmpForm">${forms.map(f => `<option value="${f}" ${f === CP.form ? 'selected' : ''}>${formName(f)}</option>`).join('')}</select></label>
   <label>Class A<select id="cmpA">${opt(L, CP.a)}</select></label><span class="cp-vs">vs</span><label>Class B<select id="cmpB">${opt(L, CP.b)}</select></label></div><div id="cmpOut">${cpCompareOut(D)}</div></div>`;
 }
 function cpCompareOut(D) {
@@ -1254,7 +1273,7 @@ function cpCompareOut(D) {
   ${row('Average points (lower is better)', f0(A.avg), f0(B.avg), lead(A.avg, B.avg, false))}${row('Boys pass rate', f1(A.boysRate), f1(B.boysRate), lead(A.boysRate, B.boysRate))}${row('Girls pass rate', f1(A.girlsRate), f1(B.girlsRate), lead(A.girlsRate, B.girlsRate))}
   ${row('Top learner', A.top ? esc(A.top.name) : '–', B.top ? esc(B.top.name) : '–')}${row('Strongest subject', esc(eA[0]), esc(eB[0]))}${row('Weakest subject', esc(eA[1]), esc(eB[1]))}</tbody></table></div>
   <div class="cp-grid2" style="margin-top:12px"><div>${bar(A.label + ' pass rate', A.rate, 'g')}${bar(B.label + ' pass rate', B.rate, 'g')}</div><div>${bar(A.label + ' avg points', A.avg)}${bar(B.label + ' avg points', B.avg)}</div></div>
-  <h3 style="margin-top:14px">Form ${CP.form} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">AVG POINTS</th></tr></thead><tbody>
+  <h3 style="margin-top:14px">${formName(CP.form)} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">AVG POINTS</th></tr></thead><tbody>
   ${league.map((x, i) => `<tr class="${x.c.id === CP.a || x.c.id === CP.b ? 'on-class' : ''}"><td class="n"><b>${x.rate == null ? '–' : i + 1}</b></td><td><b>${esc(x.label)}</b></td><td>${esc(x.teacher || '–')}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td class="n">${f0(x.avg)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -1277,7 +1296,7 @@ function cpTeachersHTML(D) {
 function cpLearnersHTML(D) {
   const forms = [...D.byForm.keys()].sort((a, b) => a - b);
   return `<div class="card cp-sec" id="cpLearners"><h2>Learner ranking</h2><p class="muted">Learners from the highest to the lowest. Within a form, learners are ranked by points (lower points are better). "All forms" is ranked by points too.</p>
-  <div class="cp-ctl"><label>Show<select id="lrForm"><option value="all">All forms (by points)</option>${forms.map(f => `<option value="${f}" ${String(f) === String(CP.lrForm) ? 'selected' : ''}>Form ${f} (all classes)</option>`).join('')}</select></label></div><div id="lrOut">${cpLearnersOut(D)}</div></div>`;
+  <div class="cp-ctl"><label>Show<select id="lrForm"><option value="all">All forms (by points)</option>${forms.map(f => `<option value="${f}" ${String(f) === String(CP.lrForm) ? 'selected' : ''}>${formName(f)} (all classes)</option>`).join('')}</select></label></div><div id="lrOut">${cpLearnersOut(D)}</div></div>`;
 }
 function cpLearnersOut(D) {
   const all = CP.lrForm === 'all'; let L = D.learners.filter(x => all || String(x.form) === String(CP.lrForm));
@@ -1337,7 +1356,7 @@ PAGE_AFTER.panel = el => {
 };
 
 function cpFoundHTML(D) {
-  const forms = [...D.byForm.keys()].sort((a, b) => a - b).map(f => 'Form ' + f).join(', ');
+  const forms = [...D.byForm.keys()].sort((a, b) => a - b).map(formName).join(', ');
   const names = D.classes.map(x => x.label.replace(/^Form \d+\s*/, '')).filter(Boolean).join(', ');
   const it = (t, d, a) => `<${a.startsWith('#/') ? 'a href="' + a + '"' : 'button type="button" data-jump="' + a + '"'} class="cp-found-i"><b>${t}</b><span>${d}</span></${a.startsWith('#/') ? 'a' : 'button'}>`;
   return `<div class="card cp-found"><h2>Found on Like Minds Control Panel</h2><div class="cp-found-g">
@@ -1567,10 +1586,10 @@ function subjComment(m, scale, k = 0) {
     ? `${lvl}, nearly ${nxt}! You are so close - one more push and you will rise. ${more}`
     : pick([`${lvl} work - you are climbing beautifully. Revise the weak topics and you will go higher. ${more}`, `${lvl}. You have a good foundation to build on. Keep practising with confidence. ${more}`]);
 }
-function slipComments(comp, weak) {
+function slipComments(comp, weak, n = 6) {
   const list = weak.length > 1 ? weak.slice(0, -1).join(', ') + ' and ' + weak[weak.length - 1] : (weak[0] || ''), k = (+comp.points || 0) + (+comp.position || 0), pick = arr => arr[k % arr.length];
   if (comp.achieved) {
-    const pts = comp.points;
+    const pts = n ? comp.points / n * 6 : comp.points; /* scaled so primary (all subjects) and secondary (best six) use the same bands */
     const teacher = pts <= 12
       ? pick(['Congratulations on a truly dazzling performance! You shine like a star, and your hard work is a gift to your class. Keep soaring, for your light inspires others to reach higher.', 'What a magnificent result! Your dedication has blossomed beautifully. Keep working hard and keep shining, so that many others will follow your example.'])
       : pts <= 24
@@ -1596,17 +1615,17 @@ function slipHTML(d) {
     const t = k => { const v = asm ? asm[k][i] : ''; return v === '' || v == null ? '-' : v; };
     return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td>${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(subjComment(m, scale, i))}</td></tr>`;
   });
-  while (rowsH.length < 9) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
-  const weakSorted = [...weak], cm = slipComments(comp, weakSorted), ok = comp.achieved;
+  while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
+  const weakSorted = [...weak], cm = slipComments(comp, weakSorted, +form >= 10 ? subs.length : 6), ok = comp.achieved;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
   return `<div class="slip rc"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar">TERM ${term} RESULTS</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
-  <div class="c"><div class="r"><span>CLASS</span><b>Form ${form} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
+  <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
   <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
   <div class="rc-box"><div class="t">Class Teacher's Comment:</div><div class="b">${esc(cm.teacher)}</div><div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.length ? esc(weakSorted.join(', ')) : ''}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
   <div class="rc-box hdbox"><div class="t">Head Teachers Comment:</div><div class="b">${esc(cm.head)}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
-  <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average</div>
+  <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Points = total of the grades in all subjects (lower is better). Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.' : ''}</div>
   <div class="rc-ft"><span>Republic of Zambia.${phone ? ` For assistance: Call ${esc(phone)}` : ''}</span><span>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
 }
 const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id), stats: classStats(rows, subjectsOf(c.id).length) });
@@ -1700,7 +1719,7 @@ PAGE_FN.stats = async () => {
 };
 
 /* ============ CLASSES ============ */
-const classForm = (c = {}) => `<div class="grid2"><div class="field"><label>Form *</label><select name="form">${optList([1, 2, 3, 4, 5].map(f => [f, 'Form ' + f]), c.form || 1)}</select></div><div class="field"><label>Class name *</label><input name="name" value="${esc(c.name)}" placeholder="e.g. Gold, 2A"></div>
+const classForm = (c = {}) => `<div class="grid2"><div class="field"><label>${isPrimarySchool() ? 'Grade' : 'Form'} *</label><select name="form">${optList(formOptions(), c.form || formOptions()[0][0])}</select></div><div class="field"><label>Class name *</label><input name="name" value="${esc(c.name)}" placeholder="e.g. Gold, 2A"></div>
   <div class="field"><label>Class teacher</label><select name="class_teacher_id">${teacherOpts(c.class_teacher_id)}</select></div><div class="field"><label>Status</label><select name="status">${optList([['ACTIVE', 'Active'], ['SAVED', 'Saved'], ['ARCHIVED', 'Archived']], c.status || 'ACTIVE')}</select></div></div>`;
 PAGE_FN.classes = async () => {
   const rows = S.classes.map((c, i) => `<tr class="${c.id === S.ctx.classId ? 'on-class' : ''}" data-cls="${c.id}" style="cursor:pointer"><td class="n">${i + 1}</td><td>${esc(classLabel(c))}</td><td class="n">${c.form}</td><td>${esc(c.name)}</td><td>${esc(staffName(c.class_teacher_id))}</td><td class="n">${learnersOf(c.id).length}</td><td><span class="pill ${c.id === S.ctx.classId ? 'ok' : 'mute'}">${c.id === S.ctx.classId ? 'ON SCREEN' : esc(c.status)}</span></td>
@@ -2143,7 +2162,8 @@ const dpId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).sl
 /* Standard departments every new school starts with. They can be renamed, edited or removed, and missing ones can be added back. */
 const STANDARD_DEPTS = ['Languages', 'Mathematics and ICT', 'Natural Sciences', 'Social Sciences', 'Business Studies', 'Practical Subjects', 'Physical Education and Sports'];
 const standardDeptList = () => STANDARD_DEPTS.map(name => ({ id: uid(), name, head: '', subjects: [], classes: [] }));
-async function seedDepartments(schoolId) {
+async function seedDepartments(schoolId, level) {
+  if (level === 'primary') return;
   try { await DB.insert('audit_log', { user_id: S.profile.id, school_id: schoolId, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: standardDeptList() }), at: new Date().toISOString() }); }
   catch (e) { console.warn('Could not add the required departments', e); }
 }
@@ -2159,7 +2179,7 @@ async function loadDepts() {
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
   /* a school with no departments yet starts with the standard ones (then the head teacher can edit, add or remove) */
-  if (!cfgFailed && !last && isAdmin() && !S.depts.length) { S.depts = standardDeptList(); try { await saveDepts(); } catch (e) { console.warn('Could not save the standard departments', e); } }
+  if (!cfgFailed && !last && isAdmin() && !S.depts.length && !isPrimarySchool()) { S.depts = standardDeptList(); try { await saveDepts(); } catch (e) { console.warn('Could not save the standard departments', e); } }
   S.deptMem = {};
   rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); if (j && j.teacher_id) S.deptMem[j.teacher_id] = Array.isArray(j.depts) ? j.depts : []; } catch { } });
   S.deptReq = {};
@@ -2189,6 +2209,7 @@ PAGE_FN.departments = async () => {
     const cls = d.classes.map(id => S.classes.find(c => c.id === id)).filter(Boolean), learners = cls.reduce((n, c) => n + learnersOf(c.id).length, 0);
     const mem = teachers.filter(p => myDepts(p.id).includes(d.id));
     const pend = teachers.filter(p => !mem.includes(p) && reqStatus(p.id, d.id) === 'pending');
+    const meId = S.profile && S.profile.id, myState = role() === 'teacher' ? (myDepts(meId).includes(d.id) ? 'member' : reqStatus(meId, d.id)) : '';
     const rows = (d.classes.length || d.subjects.length) ? A.filter(x => (!d.classes.length || d.classes.includes(x.c.id)) && (!d.subjects.length || d.subjects.includes(U(x.s.name)))).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
     const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
     const clsOpts = clsAll.filter(c => !d.classes.includes(c.id)).map(c => [c.id, classLabel(c)]);
@@ -2201,6 +2222,7 @@ PAGE_FN.departments = async () => {
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
     <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
+    ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join this department</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
     ${hod ? `<div class="dp-sec"><b>Requests to join this department</b>${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span><button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button></div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
     <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm ? 'has-x' : ''}">${esc(n)}${adm ? `<button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
     ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">Add subject</button></div>` : ''}</div>
@@ -2213,12 +2235,13 @@ PAGE_FN.departments = async () => {
   };
   const freeSubs = allSubs.filter(n => !S.depts.some(d => d.subjects.includes(n))), freeCls = clsAll.filter(c => !S.depts.some(d => d.classes.includes(c.id))), noDept = teachers.filter(p => !myDepts(p.id).length);
   return pageHead('Departments', `${esc(S.school.name)} · departments, their teachers, subjects, classes and allocations`) +
+    deptPickCard() +
     (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers, subjects and classes.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
     (S.depts.length && (freeSubs.length || freeCls.length || ((adm || anyHod) && noDept.length)) ? `<div class="card"><h2>Not in a department yet</h2>${freeSubs.length ? `<div class="dp-sec" style="margin-top:0"><b>Subjects (teachers cannot pick these until added to a department)</b><div class="chips">${freeSubs.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div></div>` : ''}${freeCls.length ? `<div class="dp-sec"><b>Classes</b><div class="chips">${freeCls.map(c => `<span class="chip cl">${esc(classLabel(c))}</span>`).join('')}</div></div>` : ''}${(adm || anyHod) && noDept.length ? `<div class="dp-sec"><b>Teachers not in a department yet (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div>` : ''}</div>` : '');
 };
 PAGE_AFTER.departments = el => {
-  if (!isAdmin() && !S.depts.some(isHodOf)) return;
+  if (!isAdmin() && !S.depts.some(isHodOf) && role() !== 'teacher') return;
   const U = n => String(n || '').trim().toUpperCase(), ed = isAdmin() && can('edit_subjects');
   const commit = msg => guard(async () => { try { await saveDepts(); } catch (e) { await loadDepts(); throw e; } toast(msg); route(); });
   const run = (msg, fn) => guard(async () => { await fn(); toast(msg); route(); });
@@ -2242,6 +2265,9 @@ PAGE_AFTER.departments = el => {
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || !b.closest('.dp')) return; const d = dOf(b), act = b.dataset.act; if (!d) return;
     const pick = k => $(`[data-pick="${k}"]`, b.closest('.dp')).value;
+    /* every teacher can ask to join any department; the head of that department decides */
+    if (act === 'reqjoin') { const me = S.profile.id, cur = myDepts(me), waiting = S.depts.filter(x => reqStatus(me, x.id) === 'pending' && !cur.includes(x.id)); if (cur.length + waiting.length >= MAX_DEPTS) return toast(`You can belong to at most ${MAX_DEPTS} departments. Cancel a request first.`, true); return run('Request sent. The head of department will approve it.', () => saveRequest(me, d.id, 'pending')); }
+    if (act === 'reqcancel') return run('Request cancelled', () => saveRequest(S.profile.id, d.id, 'cancelled'));
     /* who may do what: the administrator sets up departments and heads; only the head of a department admits its teachers and adds its classes */
     if (['ren', 'rmdept', 'addsub', 'rmsub', 'alloc-add', 'alloc-rm'].includes(act) && !isAdmin()) return toast('Only the administrator can do this', true);
     if (['addmem', 'rmmem', 'addcls', 'rmcls', 'approve', 'reject'].includes(act) && !isHodOf(d)) return toast('Only the head of this department can add or remove its teachers and classes', true);
@@ -2428,7 +2454,7 @@ function openClassUpload() {
   if (!can('manage_learners')) return toast('You do not have the right to upload class lists', true);
   modal({ title: 'Upload class list', wide: true, ok: 'Import learners', body: `<p class="muted">Upload an <b>Excel</b> (.xlsx, .xls, .csv), <b>Word</b> (.docx) or <b>PDF</b> file with one learner per row: surname, forenames, sex (M/F) and optional guardian phone. A header row (Surname, Forenames, Sex, Phone) is detected automatically. Scanned PDFs made from photos cannot be read. Check the list below before importing.</p>
   <div class="grid2"><div class="field"><label>Add to class</label><select id="upCls">${optList(S.classes.map(c => [c.id, classLabel(c)]), S.ctx.classId, '＋ New class (fill in on the right)')}</select></div>
-  <div class="field"><label>New class: form and name</label><div class="row"><select id="upForm">${optList([1, 2, 3, 4, 5].map(f => [f, 'Form ' + f]), 1)}</select><input id="upName" placeholder="e.g. Gold"></div></div></div>
+  <div class="field"><label>New class: ${isPrimarySchool() ? 'grade' : 'form'} and name</label><div class="row"><select id="upForm">${optList(formOptions(), formOptions()[0][0])}</select><input id="upName" placeholder="e.g. Gold"></div></div></div>
   <div class="field"><label>File</label><input type="file" id="upFile" accept=".xlsx,.xls,.csv,.docx,.pdf"></div>
   <div class="field"><label>Learners found <b id="upCount"></b> – SURNAME, Forenames, Sex, phone (editable)</label><textarea id="upTxt" style="min-height:200px"></textarea></div>`,
     onOk: async () => {
@@ -2695,8 +2721,9 @@ const schoolForm = (s = {}) => `<div class="grid2"><div class="field"><label>Sch
  <div class="field"><label>Head teacher</label><input name="head_teacher" value="${esc(s.head_teacher)}"></div><div class="field"><label>Phone</label><input name="phone" value="${esc(s.phone)}"></div>
  <div class="field"><label>Email</label><input name="email" value="${esc(s.email)}"></div><div class="field"><label>Address</label><input name="address" value="${esc(s.address)}"></div>
  <div class="field"><label>Pass mark (%)</label><input name="pass_mark" type="number" value="${s.pass_mark ?? 40}"></div><div class="field"><label>Minimum pass rate (%)</label><input name="min_pass_rate" type="number" value="${Math.round((s.min_pass_rate ?? .5) * 100)}"></div>
+ <div class="field"><label>School type</label><select name="level">${optList([['secondary', 'Secondary school'], ['primary', 'Primary school']], s.level || 'secondary')}</select></div>
  <div class="field chk"><input type="checkbox" name="active" ${s.active === false ? '' : 'checked'}><label>School is active</label></div></div>`;
-const schoolPayload = d => ({ name: d.name, code: d.code || null, province: d.province || null, district: d.district || null, head_teacher: d.head_teacher || null, phone: d.phone || null, email: d.email || null, address: d.address || null, pass_mark: +d.pass_mark || 40, min_pass_rate: (+d.min_pass_rate || 50) / 100, active: !!d.active });
+const schoolPayload = d => ({ name: d.name, code: d.code || null, province: d.province || null, district: d.district || null, head_teacher: d.head_teacher || null, phone: d.phone || null, email: d.email || null, address: d.address || null, pass_mark: +d.pass_mark || 40, min_pass_rate: (+d.min_pass_rate || 50) / 100, level: d.level === 'primary' ? 'primary' : 'secondary', active: !!d.active });
 const userForm = (u = {}, isNew) => `<div class="grid2"><div class="field"><label>Full name *</label><input name="full_name" value="${esc(u.full_name)}"></div><div class="field"><label>Phone</label><input name="phone" value="${esc(u.phone)}"></div>
  <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(u.email)}" ${isNew ? '' : 'disabled'}></div>${isNew ? '<div class="field"><label>Temporary password (8+ characters) *</label><input name="password" type="text"></div>' : ''}
  <div class="field"><label>Role</label><select name="role">${optList([['teacher', 'Teacher'], ['school_admin', 'School administrator / head teacher'], ...(isSuper() ? [['district_admin', 'District education officer (sees learner totals of schools in their district only)'], ['ministry_admin', 'Ministry of Education (oversight: school totals and grants only)'], ['super_admin', 'Ministry super administrator']] : [])], u.role || 'teacher')}</select></div>
@@ -2791,8 +2818,8 @@ PAGE_AFTER.admin = el => {
         await saveFree(FREE.filter(x => x.user_id !== f.user_id)); await DB.audit('free.delete', f.email); S._subAt = 0; toast('Deleted ' + f.name); route(); }); return; }
     if (d.pset) { const [uid, on] = d.pset.split(':'); $$(`tr[data-uid="${uid}"] [data-p]`, el).forEach(c => c.checked = on === '1'); return; }
     if (t.id === 'permSave') return guard(async () => { const m = Object.assign({}, PERMS); $$('tr[data-uid]', el).forEach(tr => { m[tr.dataset.uid] = {}; $$('[data-p]', tr).forEach(c => m[tr.dataset.uid][c.dataset.p] = c.checked); }); await saveKind('perms', m); PERMS = m; await DB.audit('perms.edit', 'admin permissions updated'); toast('Permissions saved'); route(); });
-    if (t.id === 'addS') modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [s] = await DB.insert('schools', schoolPayload(f)); await seedDepartments(s.id); await DB.audit('school.add', f.name); if (!S.school) await setWorkingSchool(s.id); await refresh(); toast('School added'); } });
-    if (t.id === 'impS') modal({ title: 'Import schools', wide: true, ok: 'Import', body: '<p class="muted">One school per line: <b>name, EMIS code, province, district, head teacher</b> (comma or tab separated; paste from Excel).</p><textarea id="impTxt" style="min-height:200px"></textarea>', onOk: async () => { const rows = $('#impTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => { const p = ln.split(/\t|,/).map(x => x.trim()); return { name: p[0], code: p[1] || null, province: p[2] || null, district: p[3] || null, head_teacher: p[4] || null }; }).filter(r => r.name); if (!rows.length) { toast('Nothing to import', true); return false; } const made = await DB.insert('schools', rows); for (const sc of made) await seedDepartments(sc.id); await DB.audit('school.import', rows.length + ' schools'); await refresh(); toast(rows.length + ' schools added'); } });
+    if (t.id === 'addS') modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [s] = await DB.insert('schools', schoolPayload(f)); await seedDepartments(s.id, s.level); await DB.audit('school.add', f.name); if (!S.school) await setWorkingSchool(s.id); await refresh(); toast('School added'); } });
+    if (t.id === 'impS') modal({ title: 'Import schools', wide: true, ok: 'Import', body: '<p class="muted">One school per line: <b>name, EMIS code, province, district, head teacher</b> (comma or tab separated; paste from Excel).</p><textarea id="impTxt" style="min-height:200px"></textarea>', onOk: async () => { const rows = $('#impTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(ln => { const p = ln.split(/\t|,/).map(x => x.trim()); return { name: p[0], code: p[1] || null, province: p[2] || null, district: p[3] || null, head_teacher: p[4] || null }; }).filter(r => r.name); if (!rows.length) { toast('Nothing to import', true); return false; } const made = await DB.insert('schools', rows); for (const sc of made) await seedDepartments(sc.id, sc.level); await DB.audit('school.import', rows.length + ' schools'); await refresh(); toast(rows.length + ' schools added'); } });
     if (d.open) { await setWorkingSchool(d.open); renderShell(); toast('Working school changed'); location.hash = '#/home'; }
     if (d.es) { const s = S.schools.find(x => x.id === d.es); modal({ title: 'Edit school', wide: true, body: schoolForm(s), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } await DB.update('schools', s.id, schoolPayload(f)); await DB.audit('school.edit', f.name); await refresh(); } }); }
     if (d.fa) { const s = S.schools.find(x => x.id === d.fa); return modal({ title: 'Free access for ' + s.name, ok: 'Give free access', body: '<p>This school can use the system without paying. You can cancel it later with Revoke in the subscriptions list.</p><div class="field"><label>For how long</label><select name="mo"><option value="4">4 months</option><option value="12" selected>1 year</option><option value="0">Lifetime</option></select></div>', onOk: async m => { const f = formData(m), mo = +f.mo, all = await DB.select('subscriptions', { school_id: s.id }); await DB.insert('subscriptions', { school_id: s.id, plan: 'free', amount: 0, currency: 'ZMW', method: 'free', phone: '', reference: 'FREE-' + todayStr(), status: 'active', ...periodFor(all, mo ? { months: mo } : { lifetime: true }), created_by: S.profile.id }); await DB.audit('subscription.free', s.name); toast('Free access given to ' + s.name); route(); } }); }
@@ -2830,7 +2857,7 @@ PAGE_AFTER.myschool = el => {
     const f = formData(m); if (!f.name) { toast('School name is required', true); return false; }
     const pl = schoolPayload(f); let id;
     if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; }
-    else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; await seedDepartments(row.id); }
+    else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; await seedDepartments(row.id, row.level); }
     await DB.audit('school.add', f.name); toast('School added'); await relink(id); } });
   const d = $('#msDel', el); if (d) d.onclick = () => { const sc = S.school; modal({ title: 'Delete my school', ok: 'Delete forever', body: `<p><b>This permanently deletes ${esc(sc.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, onOk: async () => {
     if ($('#delName').value.trim() !== sc.name) { toast('Name does not match', true); return false; }
@@ -2995,7 +3022,7 @@ function renderParentPortal() {
     $('#pout').innerHTML = `<div class="row end noprint" style="margin-bottom:8px"><button class="btn ghost" id="pcsv">Download CSV</button><button class="btn ghost" id="pprint">Print</button><button class="btn gold" id="ppdf">Download PDF</button></div><div id="pslip">${html}</div>`;
     $('#pprint').onclick = () => printHTML(html);
     $('#ppdf').onclick = () => guard(async () => { await loadPdfLib(); const el = $('#pslip .slip').cloneNode(true); el.style.cssText += ';page-break-after:auto;margin:0;max-width:none'; await html2pdf().set({ margin: 8, filename: fname + '.pdf', image: { type: 'jpeg', quality: .96 }, html2canvas: { scale: 2 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).save(); });
-    $('#pcsv').onclick = () => { const L = [['Learner', fullName(d.learner)], ['School', d.school.name], ['Class', `Form ${form} ${d.class.name}`], ['Term / Year', `${term} / ${year}`], ['Result', me.result], ['Position', `${me.position} / ${rows.length}`], [], ['Subject', 'Mark', 'Grade', 'Competence level']]; d.subjects.forEach((s, i) => { const m = me.marks[i], g = gradeOf(m, scl); L.push([s.name, m ?? '', m === 'AB' ? 'ABSENT' : (g ?? ''), g ? levelOf(g, scl) : '']); }); download(fname + '.csv', '\ufeff' + L.map(r => r.map(csvCell).join(',')).join('\n')); };
+    $('#pcsv').onclick = () => { const L = [['Learner', fullName(d.learner)], ['School', d.school.name], ['Class', `${formName(form)} ${d.class.name}`], ['Term / Year', `${term} / ${year}`], ['Result', me.result], ['Position', `${me.position} / ${rows.length}`], [], ['Subject', 'Mark', 'Grade', 'Competence level']]; d.subjects.forEach((s, i) => { const m = me.marks[i], g = gradeOf(m, scl); L.push([s.name, m ?? '', m === 'AB' ? 'ABSENT' : (g ?? ''), g ? levelOf(g, scl) : '']); }); download(fname + '.csv', '\ufeff' + L.map(r => r.map(csvCell).join(',')).join('\n')); };
   });
   $('#pc').addEventListener('keydown', e => { if (e.key === 'Enter') $('#pgo').click(); }); applyMedia(); parentBoard();
 }
