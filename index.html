@@ -716,7 +716,7 @@ async function saveMember(tid, ids) {
   S.deptMem = S.deptMem || {}; S.deptMem[tid] = ids;
 }
 const deptScope = () => { const ds = S.depts || []; if (!ds.length) return null; const m = myDepts(); return ds.filter(d => m.includes(d.id)); };
-const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const mine = myDepts();
+const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const mine = myDepts(); if (mine.length) return '';
   return `<div class="card noprint"><h2>My departments</h2><p class="muted" style="margin-top:0">Tick the department you belong to and send your request. The head of that department must approve it before you can choose classes. You can belong to a maximum of two departments, and you should tick two only if you really belong to both (for example Mathematics and Social Sciences).</p><div class="chips" id="myDeptBox">${ds.map(d => { const rs = reqStatus(S.profile.id, d.id), st = mine.includes(d.id) ? 'approved' : (rs === 'approved' ? '' : rs), note = st === 'approved' ? ' ✓ approved' : st === 'pending' ? ' · waiting for approval' : st === 'rejected' ? ' · not approved by the head of department' : ''; return `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-dpk="${d.id}" ${st === 'approved' || st === 'pending' ? 'checked' : ''}> ${esc(d.name)}<small>${note}</small></label>`; }).join('')}</div><div class="row" style="margin-top:10px"><button class="btn gold" id="myDeptSave">Send request</button></div></div>`; };
 const claimChoices = did => { const out = [], sc = deptScope(), use = sc ? (did ? sc.filter(d => d.id === did) : sc) : null;
   const ok = (c, n) => !use || use.some(d => d.subjects.some(x => U0(x) === U0(n)) && d.classes.includes(c.id));
@@ -2574,6 +2574,11 @@ async function payNotice() {
   b.textContent = `${n} payment(s) waiting: give access`;
 }
 setInterval(payNotice, 60000);
+/* the "My departments" card goes away by itself once the head of department approves */
+setInterval(async () => {
+  if (!S.profile || role() !== 'teacher' || !document.getElementById('myDeptBox')) return;
+  try { await loadDepts(); if (myDepts().length) { toast('Your department has been approved'); route(); } } catch { }
+}, 20000);
 /* a locked school opens by itself soon after the super admin approves */
 setInterval(async () => {
   if (!S.profile || !S._locked) return;
