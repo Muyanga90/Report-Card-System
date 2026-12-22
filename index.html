@@ -1683,6 +1683,7 @@ PAGE_FN.print = async () => {
   <select id="stCol">${optList([['#1b3a8f', 'Blue ink'], ['#6a1b9a', 'Purple ink'], ['#c62828', 'Red ink'], ['#222222', 'Black ink']], (S.stamp && S.stamp.color) || '#1b3a8f')}</select>
   <input id="stBot" placeholder="Bottom text" value="${esc((S.stamp && S.stamp.bottom) || (S.school.district ? S.school.district + ' District' : 'Ministry of Education'))}" style="min-width:200px"><input type="file" id="stFile" accept="image/*"><button class="btn gold" id="stSave">Save stamp</button>${S.stamp ? '<button class="btn danger" id="stDel">Remove stamp</button>' : ''}</div>
   <div class="row mt"><span class="muted">Preview:</span><img id="stPrev" class="stamp-prev" alt=""></div></div>` : ''}
+  ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Head teacher's name</b><input id="rcHead" maxlength="80" style="max-width:280px" value="${esc(S.school.head_teacher || '')}"><button class="btn gold sm" id="rcHeadSave">Save name</button><span class="muted">Appears on every report card of this school.</span></div></div>` : ''}
   ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card colour</b><select id="rcTheme">${optList([['emerald', 'Emerald and gold'], ['royal', 'Royal blue and sky'], ['maroon', 'Maroon and gold'], ['purple', 'Purple and amber']], (S.stamp && S.stamp.theme) || 'emerald')}</select><span class="muted">Click a comment heading on the report to rename it.</span></div></div>` : ''}
   <div id="slipPrev" class="printable">${rows[0] ? slipFor(c, rows[0], rows, ct) : ''}</div>`;
 };
@@ -1709,6 +1710,11 @@ PAGE_AFTER.print = el => {
       $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === lid), rows, ct()); toast('Comment saved'); } });
   });
   const saveLook = async ch => { S.stamp = { ...(S.stamp || { on: false }), ...ch }; await saveStamp(S.stamp); toast('Saved'); route(); };
+  if ($('#rcHeadSave', el)) $('#rcHeadSave', el).onclick = () => guard(async () => {
+    const nm = $('#rcHead', el).value.trim(); if (!nm) return toast('Type the head teacher\'s name', true);
+    if (LIVE) { const { error } = await sb.rpc('set_head_teacher', { p_school: String(S.school.id), p_name: nm }); if (error) throw new Error(error.message); }
+    else await DB.update('schools', S.school.id, { head_teacher: nm });
+    S.school.head_teacher = nm; await DB.audit('school.head_name', nm); toast('Head teacher name saved on all report cards'); route(); });
   if ($('#rcTheme', el)) $('#rcTheme', el).onchange = e => guard(() => saveLook({ theme: e.target.value }));
   el.addEventListener('click', e => {
     const h = e.target.closest('#slipPrev [data-lbl]'); if (!h || !isAdmin()) return;
