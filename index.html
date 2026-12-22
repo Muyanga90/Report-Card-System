@@ -175,12 +175,12 @@ input.mk.g5{background:#ffd9d6}input.mk.ab{background:#e4e8ee;color:var(--mute)}
 /* report slip */
 .slip{background:#fff;border:2px solid var(--navy);padding:18px 22px;max-width:780px;margin:0 auto 18px;page-break-after:always}
 .slip .hd{text-align:center;color:var(--navy);border-bottom:3px double var(--navy);padding-bottom:6px;margin-bottom:8px}
-.slip .hd b{display:block;font-size:13px;letter-spacing:.1em}.slip .hd .s{font-size:19px;font-weight:800}
+.slip .hd b{display:block;font-size:calc(13px * var(--fs,1));letter-spacing:.1em}.slip .hd .s{font-size:calc(19px * var(--fs,1));font-weight:800}
 .slip h3{text-align:center;background:var(--navy);color:#fff;padding:4px;margin:8px 0;letter-spacing:.1em}
 .slip .meta{display:grid;grid-template-columns:1fr 1fr;gap:2px 22px;margin-bottom:8px}.slip .meta div{display:flex;justify-content:space-between;border-bottom:1px dotted #9aa8bb;padding:2px 0}
 .slip table th{background:var(--navy)}.slip table td{white-space:normal}
 .slip .cm{border:1px solid var(--line);padding:6px 9px;margin-top:8px;min-height:44px}.slip .cm b{color:var(--navy)}
-.slip .sig{display:flex;justify-content:space-between;margin-top:22px;gap:30px}.slip .sig div{flex:1;border-top:1px solid #333;padding-top:3px;font-size:12px}
+.slip .sig{display:flex;justify-content:space-between;margin-top:22px;gap:30px}.slip .sig div{flex:1;border-top:1px solid #333;padding-top:3px;font-size:calc(12px * var(--fs,1))}
 .res-ok{color:var(--green);font-weight:700}.res-bad{color:var(--red);font-weight:700}
 #printArea{display:none}
 .muted{color:var(--mute)}.right{text-align:right}.center{text-align:center}.mt{margin-top:12px}
@@ -1655,7 +1655,7 @@ function slipHTML(d) {
   while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
   const weakSorted = [...weak], cm = slipComments(comp, weakSorted, +form >= 10 ? subs.length : 6), ok = comp.achieved;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
-  return `<div class="slip rc th-${(stamp && stamp.theme) || 'emerald'}"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
+  return `<div class="slip rc th-${(stamp && stamp.theme) || 'emerald'}" style="--fs:${(+(stamp && stamp.fs) || 100) / 100}"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar">TERM ${term} RESULTS</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
@@ -1684,6 +1684,7 @@ PAGE_FN.print = async () => {
   <input id="stBot" placeholder="Bottom text" value="${esc((S.stamp && S.stamp.bottom) || (S.school.district ? S.school.district + ' District' : 'Ministry of Education'))}" style="min-width:200px"><input type="file" id="stFile" accept="image/*"><button class="btn gold" id="stSave">Save stamp</button>${S.stamp ? '<button class="btn danger" id="stDel">Remove stamp</button>' : ''}</div>
   <div class="row mt"><span class="muted">Preview:</span><img id="stPrev" class="stamp-prev" alt=""></div></div>` : ''}
   ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Head teacher's name</b><input id="rcHead" maxlength="80" style="max-width:280px" value="${esc(S.school.head_teacher || '')}"><button class="btn gold sm" id="rcHeadSave">Save name</button><span class="muted">Appears on every report card of this school.</span></div></div>` : ''}
+  ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card text size</b><button class="btn ghost sm" data-fs="-10">A− Smaller</button><b>${(S.stamp && S.stamp.fs) || 100}%</b><button class="btn ghost sm" data-fs="10">A+ Bigger</button><button class="btn ghost sm" data-fs="0">Reset</button><span class="muted">Saved for every report card of this school.</span></div></div>` : ''}
   ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card colour</b><select id="rcTheme">${optList([['emerald', 'Emerald and gold'], ['royal', 'Royal blue and sky'], ['maroon', 'Maroon and gold'], ['purple', 'Purple and amber']], (S.stamp && S.stamp.theme) || 'emerald')}</select><span class="muted">Click a comment heading on the report to rename it.</span></div></div>` : ''}
   <div id="slipPrev" class="printable">${rows[0] ? slipFor(c, rows[0], rows, ct) : ''}</div>`;
 };
@@ -1715,6 +1716,7 @@ PAGE_AFTER.print = el => {
     if (LIVE) { const { error } = await sb.rpc('set_head_teacher', { p_school: String(S.school.id), p_name: nm }); if (error) throw new Error(error.message); }
     else await DB.update('schools', S.school.id, { head_teacher: nm });
     S.school.head_teacher = nm; await DB.audit('school.head_name', nm); toast('Head teacher name saved on all report cards'); route(); });
+  $$('[data-fs]', el).forEach(b => b.onclick = () => guard(() => { const step = +b.dataset.fs, cur = +(S.stamp && S.stamp.fs) || 100; return saveLook({ fs: step ? Math.min(130, Math.max(80, cur + step)) : 100 }); }));
   if ($('#rcTheme', el)) $('#rcTheme', el).onchange = e => guard(() => saveLook({ theme: e.target.value }));
   el.addEventListener('click', e => {
     const h = e.target.closest('#slipPrev [data-lbl]'); if (!h || !isAdmin()) return;
@@ -3371,37 +3373,37 @@ body.phone .tabs button{padding:8px 10px}
 body.phone .modal.wide{width:100%}
 body.phone .modal .mb{padding:12px}
 body.phone .slip{padding:12px;overflow-x:auto}
-body.phone .slip table{font-size:11px}
+body.phone .slip table{font-size:calc(11px * var(--fs,1))}
 body.phone .slip table th,body.phone .slip table td{white-space:normal;padding:4px 4px}
 
 /* Official report card layout */
 .slip.rc{padding:0;border:0;border-left:3px solid #1B5948;border-right:3px solid #1B5948;border-bottom:3px solid #1B5948;background:#fff;color:#1B5948;font-family:Calibri,Arial,sans-serif;max-width:820px;position:relative}
 .slip.rc .rc-hd{background:#1B5948;text-align:center;padding:10px 8px 12px;border:0;margin:0}
-.slip.rc .rc-hd .g{color:#e0b43a;font-weight:700;font-size:11px;letter-spacing:.04em}.slip.rc .rc-hd .w{color:#fff;font-weight:700;font-size:11px;margin-top:2px}.slip.rc .rc-hd .w2{color:#fff;font-weight:700;font-size:12px;margin-top:2px}.slip.rc .rc-hd .sn{color:#fff;font-weight:800;font-size:22px;margin-top:6px}
-.slip.rc .rc-bar{background:#c9a227;color:#1B5948;text-align:center;font-weight:800;font-size:12px;padding:6px;margin:0;letter-spacing:.04em}
-.slip.rc .rc-meta{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;padding:12px 20px 6px;font-size:11px}
+.slip.rc .rc-hd .g{color:#e0b43a;font-weight:700;font-size:calc(11px * var(--fs,1));letter-spacing:.04em}.slip.rc .rc-hd .w{color:#fff;font-weight:700;font-size:calc(11px * var(--fs,1));margin-top:2px}.slip.rc .rc-hd .w2{color:#fff;font-weight:700;font-size:calc(12px * var(--fs,1));margin-top:2px}.slip.rc .rc-hd .sn{color:#fff;font-weight:800;font-size:calc(22px * var(--fs,1));margin-top:6px}
+.slip.rc .rc-bar{background:#c9a227;color:#1B5948;text-align:center;font-weight:800;font-size:calc(12px * var(--fs,1));padding:6px;margin:0;letter-spacing:.04em}
+.slip.rc .rc-meta{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;padding:12px 20px 6px;font-size:calc(11px * var(--fs,1))}
 .slip.rc .rc-meta .r{display:grid;grid-template-columns:96px 1fr;align-items:center;padding:3px 0;border:0}
-.slip.rc .rc-meta span{font-weight:700;color:#4B8173;font-size:10.5px}.slip.rc .rc-meta b{color:#1B5948;font-size:12px}
-.slip.rc .rc-meta b.nm{background:#fff9e8;border-bottom:2px solid #c9a227;font-size:15px;padding:6px 10px;text-align:center;display:block}
+.slip.rc .rc-meta span{font-weight:700;color:#4B8173;font-size:calc(10.5px * var(--fs,1))}.slip.rc .rc-meta b{color:#1B5948;font-size:calc(12px * var(--fs,1))}
+.slip.rc .rc-meta b.nm{background:#fff9e8;border-bottom:2px solid #c9a227;font-size:calc(15px * var(--fs,1));padding:6px 10px;text-align:center;display:block}
 .slip.rc .rc-meta em{font-style:normal;margin-left:22px;font-weight:700}
-.slip.rc .rc-t{width:calc(100% - 28px);margin:6px 14px;border-collapse:collapse;font-size:11px}
-.slip.rc .rc-t th{background:#1B5948;color:#fff;padding:7px 4px;text-align:center;font-size:11px;border:1px solid #1B5948}
+.slip.rc .rc-t{width:calc(100% - 28px);margin:6px 14px;border-collapse:collapse;font-size:calc(11px * var(--fs,1))}
+.slip.rc .rc-t th{background:#1B5948;color:#fff;padding:7px 4px;text-align:center;font-size:calc(11px * var(--fs,1));border:1px solid #1B5948}
 .slip.rc .rc-t td{border:1px solid #C8E4DC;padding:6px 4px;text-align:center;white-space:normal;color:#1B5948;height:29px;padding:4px 4px}
 .slip.rc .rc-t tbody tr:nth-child(odd){background:#EEFBF8}.slip.rc .rc-t tbody tr:nth-child(even){background:#fff}
 .slip.rc .rc-t td.sb{text-align:left;font-weight:700;padding-left:8px;width:12%}.slip.rc .rc-t td.gr{font-weight:800}
-.slip.rc .rc-t td.cmt{text-align:left;font-size:10px;line-height:1.25;width:36%}.slip.rc .rc-t th.cmh{width:36%}
+.slip.rc .rc-t td.cmt{text-align:left;font-size:calc(10px * var(--fs,1));line-height:1.25;width:36%}.slip.rc .rc-t th.cmh{width:36%}
 .slip.rc .rc-box{border:2px solid #1B5948;margin:12px 14px 0;position:relative;min-height:84px}
-.slip.rc .rc-box .t{background:#EEFBF8;font-weight:800;font-size:11px;padding:5px 12px}.slip.rc .rc-box .b{font-size:11.5px;padding:6px 14px;min-height:34px;color:#1B5948}
+.slip.rc .rc-box .t{background:#EEFBF8;font-weight:800;font-size:calc(11px * var(--fs,1));padding:5px 12px}.slip.rc .rc-box .b{font-size:calc(11.5px * var(--fs,1));padding:6px 14px;min-height:34px;color:#1B5948}
 .slip.rc .rc-box .sg{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:8px 14px 10px}
-.slip.rc .rc-box .gw{font-size:10px;color:#4B8173;flex:1}.slip.rc .rc-box .gw b{font-weight:700}
-.slip.rc .rc-box .nm2{text-align:right;font-weight:800;font-size:12px}.slip.rc .rc-box .nm2 i{display:block}.slip.rc .rc-box .nm2 small{display:block;font-weight:400;color:#6b7c96;font-size:10px;margin-top:2px}
+.slip.rc .rc-box .gw{font-size:calc(10px * var(--fs,1));color:#4B8173;flex:1}.slip.rc .rc-box .gw b{font-weight:700}
+.slip.rc .rc-box .nm2{text-align:right;font-weight:800;font-size:calc(12px * var(--fs,1))}.slip.rc .rc-box .nm2 i{display:block}.slip.rc .rc-box .nm2 small{display:block;font-weight:400;color:#6b7c96;font-size:calc(10px * var(--fs,1));margin-top:2px}
 .slip.rc .hdbox{min-height:100px}
 .slip.rc .stampbox{position:absolute;left:auto;right:150px;bottom:2px;top:auto;width:132px;margin:0;transform:rotate(-8deg)}
-.slip.rc .rc-key{font-size:9px;color:#4B8173;padding:6px 18px 8px;line-height:1.5}
-.slip.rc .rc-ft{display:flex;justify-content:space-between;font-size:9px;color:#6b7c96;padding:6px 6px 8px;border-top:3px solid #1B5948}
+.slip.rc .rc-key{font-size:calc(9px * var(--fs,1));color:#4B8173;padding:6px 18px 8px;line-height:1.5}
+.slip.rc .rc-ft{display:flex;justify-content:space-between;font-size:calc(9px * var(--fs,1));color:#6b7c96;padding:6px 6px 8px;border-top:3px solid #1B5948}
 .slip.rc .res-ok{color:#1B5948}.slip.rc .res-bad{color:#b3261e}
 @media print{.slip.rc{border-left:3px solid #1B5948;border-right:3px solid #1B5948;border-bottom:3px solid #1B5948}.slip.rc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-body.phone .slip.rc{padding:0}body.phone .slip.rc .rc-t{font-size:9px}
+body.phone .slip.rc{padding:0}body.phone .slip.rc .rc-t{font-size:calc(9px * var(--fs,1))}
 
 /* ===== B table as cards on phones ===== */
 @media(max-width:860px){
