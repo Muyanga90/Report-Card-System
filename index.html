@@ -2869,6 +2869,12 @@ const ADMIN_TAB = {
 };
 const ADMIN_F = { q: '', role: '', school: '', status: '' };
 /* ---- free access for a whole school: administrators and teachers all get in ---- */
+async function approveWaiting(x) {
+  const list = (await DB.select('profiles', { school_id: x.id })).filter(u => u.role === 'teacher' && !u.active);
+  if (!list.length) return;
+  if (!await confirmBox(`These teachers of ${esc(x.name)} are not active: ${list.map(u => esc(u.full_name || u.email)).join(', ')}. Let them in too?`, 'Let them in')) return;
+  guard(async () => { for (const u of list) await DB.update('profiles', u.id, { active: true }); await DB.audit('teachers.approve', x.name + ': ' + list.length); toast(list.length + ' teacher(s) can now sign in'); route(); });
+}
 async function schoolAccessHTML() {
   let subs; try { subs = await DB.select('subscriptions', {}); } catch { return '<div class="note err">School access could not be read.</div>'; }
   return `<h3>Free access for schools</h3><div class="tw" style="margin-bottom:14px"><table class="zebra"><thead><tr><th>SCHOOL</th><th>ACCESS</th><th></th></tr></thead><tbody>${S.schools.map(x => {
@@ -2890,7 +2896,7 @@ PAGE_AFTER.admin = el => {
         await DB.insert('subscriptions', { ...row, status: 'rejected' });
         await loadFree(); await saveFree(FREE.filter(f => f.school_id !== x.id));
       }
-      await DB.audit(give ? 'school.free.give' : 'school.free.reject', x.name); S._subAt = 0; toast(give ? 'Free access given to ' + x.name : 'Free access refused for ' + x.name); route();
+      await DB.audit(give ? 'school.free.give' : 'school.free.reject', x.name); S._subAt = 0; toast(give ? 'Free access given to ' + x.name : 'Free access refused for ' + x.name); route(); if (give) await approveWaiting(x);
     });
   });
   const refresh = async () => { await loadSchools(); if (S.school) S.school = S.schools.find(s => s.id === S.school.id) || S.schools[0] || null; renderShell(); route(); };
@@ -2903,7 +2909,7 @@ PAGE_AFTER.admin = el => {
         const f = formData(m), x = S.schools.find(k => k.id === f.school_id); if (!x) return false;
         const subs = await DB.select('subscriptions', { school_id: x.id });
         await DB.insert('subscriptions', { school_id: x.id, plan: 'free', amount: 0, currency: 'ZMW', method: 'free', phone: '', reference: 'FREE-' + todayStr(), status: 'active', ...periodFor(subs, { months: +f.mo }), created_by: S.profile.id });
-        await DB.audit('school.free.give', x.name); S._subAt = 0; toast('Free access given to ' + x.name); route(); } }); }
+        await DB.audit('school.free.give', x.name); S._subAt = 0; toast('Free access given to ' + x.name); route(); setTimeout(() => approveWaiting(x), 300); } }); }
     if (d.fgive) { await loadFree(); const given = new Set(FREE.map(f => f.user_id)), people = adminUsers.filter(u => u.role !== 'super_admin' && !given.has(u.id)).sort((a, b) => (a.active - b.active) || String(a.full_name).localeCompare(String(b.full_name)));
       if (!people.length) return toast('Nobody has registered yet. Ask them to press Create account on the sign-in page.', true);
       modal({ title: 'Give free access', wide: true, ok: 'Give free access', body: freeForm(people, d.fgive || ''), onOk: async m => {
