@@ -3007,10 +3007,10 @@ PAGE_AFTER.admin = el => {
    Live mode needs supabase-head-school.sql run once in Supabase (functions head_add_school and head_delete_school). */
 PAGE_FN.myschool = async () => {
   const s = S.school;
-  return pageHead('My School', 'Add your school, or delete it if it was created by mistake.') + (s ? `<div class="card"><h2>${esc(s.name)}</h2>
+  return pageHead('My School', 'Add your school, edit its name, or delete it if it was created by mistake.') + (s ? `<div class="card"><h2>${esc(s.name)}</h2>
     <p class="muted">${esc([s.code, s.district, s.province].filter(Boolean).join(' · ')) || 'No more details saved.'}</p>
     <div class="kpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${S.learners.length}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.length}</b><span>Staff accounts</span></div></div>
-    <div class="row mt"><button class="btn danger" id="msDel">Delete my school</button></div>
+    <div class="row mt"><button class="btn gold" id="msRen">Edit school name</button> <button class="btn danger" id="msDel">Delete my school</button></div>
     <p class="muted" style="margin-bottom:0">Deleting removes the school with all its classes, learners and results for good. Teachers stay registered but are no longer linked to a school. To add a different school, delete this one first.</p></div>`
   : `<div class="card"><h2>You have no school yet</h2><p>Add your school to start using the system.</p><div class="row"><button class="btn gold" id="msAdd">+ Add my school</button></div></div>`);
 };
@@ -3022,6 +3022,12 @@ PAGE_AFTER.myschool = el => {
     if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; }
     else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; await seedDepartments(row.id, row.level); }
     await DB.audit('school.add', f.name); toast('School added'); await relink(id); } });
+  const rn = $('#msRen', el); if (rn) rn.onclick = () => { const sc = S.school; modal({ title: 'Edit school name', ok: 'Save name', body: `<input id="newName" maxlength="120" style="width:100%" value="${esc(sc.name)}">`, onOk: async () => {
+    const nm = $('#newName').value.trim().replace(/\s+/g, ' '); if (!nm) { toast('School name is required', true); return false; }
+    if (nm === sc.name) return;
+    if (LIVE) { const { error } = await sb.rpc('rename_my_school', { p_name: nm }); if (error) throw new Error(error.message); }
+    else await DB.update('schools', sc.id, { name: nm });
+    await DB.audit('school.rename', sc.name + ' -> ' + nm); toast('School name saved'); await relink(sc.id); } }); };
   const d = $('#msDel', el); if (d) d.onclick = () => { const sc = S.school; modal({ title: 'Delete my school', ok: 'Delete forever', body: `<p><b>This permanently deletes ${esc(sc.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, onOk: async () => {
     if ($('#delName').value.trim() !== sc.name) { toast('Name does not match', true); return false; }
     if (LIVE) { const { error } = await sb.rpc('head_delete_school'); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); }
