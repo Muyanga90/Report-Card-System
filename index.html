@@ -1579,6 +1579,26 @@ function makeStamp(name, dateISO, cfg) {
   x.font = 'bold 22px Arial'; x.fillText('\u2605', 24 + 8, cy); x.fillText('\u2605', 360 - 32, cy);
   return _stampCache[key] = c.toDataURL('image/png');
 }
+/* drag the date stamp anywhere on a report; the place is saved for all reports of the school. Double-click resets it. */
+const canMoveStamp = img => img && S.stamp && S.profile && isAdmin() && can('edit_stamp') && img.closest('.rc') && !img.closest('#printArea');
+const keepStamp = () => guard(async () => { await saveStamp(S.stamp); toast('Stamp position saved'); });
+document.addEventListener('pointerdown', e => {
+  const img = e.target.closest && e.target.closest('.stampbox'); if (!canMoveStamp(img)) return;
+  e.preventDefault();
+  const rc = img.closest('.rc'), r = rc.getBoundingClientRect(), b = img.getBoundingClientRect();
+  const dx = e.clientX - b.left, dy = e.clientY - b.top; let pos = null;
+  const move = ev => {
+    const clamp = v => Math.round(Math.max(0, Math.min(88, v)) * 100) / 100;
+    pos = { x: clamp((ev.clientX - dx - r.left) / r.width * 100), y: clamp((ev.clientY - dy - r.top) / r.height * 100) };
+    img.classList.add('moved'); Object.assign(img.style, { left: pos.x + '%', top: pos.y + '%', right: 'auto', bottom: 'auto', margin: '0' });
+  };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (pos) { S.stamp = { ...S.stamp, ...pos }; keepStamp(); } };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+document.addEventListener('dblclick', e => {
+  const img = e.target.closest && e.target.closest('.stampbox'); if (!canMoveStamp(img)) return;
+  img.classList.remove('moved'); img.removeAttribute('style'); delete S.stamp.x; delete S.stamp.y; keepStamp();
+});
 const stampSrc = (cfg, school, issued) => !cfg || !cfg.on ? '' : (cfg.mode === 'image' && cfg.image ? cfg.image : makeStamp(school.name, issued, cfg));
 async function loadStamp(name) { try { const r = (await DB.select('site_images', { kind: 'stamp', title: name })).pop(); return jparse(r); } catch { return null; } }
 async function saveStamp(cfg) { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); await DB.insert('site_images', { kind: 'stamp', title: S.school.name, data: JSON.stringify(cfg) }); _media = null; S.stamp = cfg; }
@@ -1624,7 +1644,7 @@ function slipComments(comp, weak, n = 6) {
 const dmy = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-'); };
 const longDate = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
 function slipHTML(d) {
-  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox" src="${stSrc}" alt="">` : '';
+  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
   const rowsH = subs.map((sn, i) => {
     const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
@@ -1653,7 +1673,7 @@ PAGE_FN.print = async () => {
   const rows = computedClass(c.id), ct = classTermOf(c.id, S.ctx.term, S.ctx.year);
   const notReady = subjectsOf(c.id).some(s => !rows.some(r => r.marks[subjectsOf(c.id).indexOf(s)] !== null));
   return head + `<div class="card noprint"><div class="row"><span class="${notReady ? 'pill warn' : 'pill ok'}">${notReady ? 'NOT READY – some subjects have no marks yet' : 'READY TO PRINT'}</span><span class="muted">${rows.length} pages to print</span>
-  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<button class="btn ghost" id="ct_save">Save dates</button>' : '<span class="muted">Dates are set by the administration.</span>'}
+  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<div><button class="btn gold" id="ct_save">💾 Save dates</button></div>' : '<span class="muted">Dates are set by the administration.</span>'}
   <div style="flex:1"></div>${canDL() ? '<button class="btn ghost" id="pSel">Print selected</button><button class="btn gold" id="pAll">Print whole class</button>' : '<span class="muted">View only. Printing and downloading are done by the administration; a parent downloads with the learner\'s access code.</span>'}</div>
   <div class="tw mt" style="max-height:200px"><table><tbody>${rows.map(r => `<tr><td style="width:30px">${canDL() ? `<input type="checkbox" class="pk" value="${r.id}">` : ''}</td><td>${r.sn ?? ''}</td><td>${esc(r.name)}</td><td>${r.sex || ''}</td><td>Pos ${r.position}</td><td><button class="btn ghost sm" data-prev="${r.id}">Preview</button></td></tr>`).join('')}</tbody></table></div></div>
   ${can('edit_stamp') ? `<div class="card noprint"><h2>Official date stamp</h2><p class="muted">The stamp is added automatically to <b>every</b> report form of this school (printing and the parent download). The automatic stamp shows the <b>Date issued</b> set above.</p>
@@ -1667,7 +1687,7 @@ PAGE_FN.print = async () => {
 PAGE_AFTER.print = el => {
   const c = curClass(); if (!c) return;
   if ($('#stSave', el)) {
-    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img });
+    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img, x: S.stamp && S.stamp.x, y: S.stamp && S.stamp.y });
     const prev = () => { const g = cfg(); $('#stPrev', el).src = g.mode === 'image' && g.image ? g.image : makeStamp(S.school.name, $('#ct_iss', el).value, g); };
     ['stOn', 'stMode', 'stCol', 'stBot', 'ct_iss'].forEach(id => { const x = $('#' + id, el); x.oninput = x.onchange = prev; }); prev();
     $('#stFile', el).onchange = e => guard(async () => { const f = e.target.files[0]; if (!f) return; img = await imgToData(f, 320, 'image/png', 1); $('#stMode', el).value = 'image'; prev(); });
@@ -3409,6 +3429,8 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 #menubar a.menu-solo{display:flex;align-items:center;gap:6px;padding:0 18px;min-height:46px;color:#fff;font-weight:700;text-decoration:none}
 #menubar a.menu-solo svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
 #menubar a.menu-solo.on{border-bottom:3px solid var(--gold,#C9A227)}
+.rc .hdbox:has(.stampbox.moved){position:static}
+@media screen{.rc .stampbox{pointer-events:auto;cursor:move;touch-action:none}}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
