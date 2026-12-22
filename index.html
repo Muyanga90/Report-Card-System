@@ -2564,6 +2564,25 @@ async function subBannerHTML() {
 const subHistory = (subs, withSchool) => `<div class="tw"><table class="zebra"><thead><tr><th>DATE</th>${withSchool ? '<th>SCHOOL</th>' : ''}<th>PLAN</th><th class="n">AMOUNT</th><th>PAID WITH</th><th>REFERENCE</th><th>PERIOD</th><th>STATUS</th>${withSchool ? '<th></th>' : ''}</tr></thead><tbody>
   ${subs.map(x => `<tr><td>${fmtDate(String(x.created_at).slice(0, 10))}</td>${withSchool ? `<td>${esc((S.schools.find(k => k.id === x.school_id) || {}).name)}</td>` : ''}<td>${esc((PLANS().find(p => p.id === x.plan) || {}).name || x.plan)}</td><td class="n">${zmw(x.amount)}</td><td>${esc(netName(x.method))}${x.phone ? '<br><span class="muted">' + esc(x.phone) + '</span>' : ''}</td><td>${esc(x.reference)}</td><td>${x.starts_on ? fmtDate(x.starts_on) + ' – ' + endLabel(x.ends_on) : '–'}</td><td><span class="pill ${SUB_CLS[subLabel(x)]}">${subLabel(x).toUpperCase()}</span></td>
   ${withSchool ? `<td>${x.status === 'pending' ? `<button class="btn gold sm" data-sa="approve:${x.id}">Approve</button> <button class="btn ghost sm" data-sa="reject:${x.id}">Reject</button>` : x.status === 'active' ? `<button class="btn ghost sm" data-sa="revoke:${x.id}">Revoke</button>` : ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="9" class="muted center">No payments yet.</td></tr>`}</tbody></table></div>`;
+/* ---- tells the super admin when a school has paid; checks every minute ---- */
+async function payNotice() {
+  let n = 0;
+  if (S.profile && isSuper()) { try { n = (await DB.select('subscriptions', { status: 'pending' })).length; } catch { return; } }
+  let b = document.getElementById('payNote');
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('a'); b.id = 'payNote'; b.className = 'btn gold noprint'; b.href = '#/schools'; b.style.cssText = 'position:fixed;left:12px;bottom:80px;z-index:50;text-decoration:none'; document.body.appendChild(b); }
+  b.textContent = `${n} payment(s) waiting: give access`;
+}
+setInterval(payNotice, 60000);
+/* a locked school opens by itself soon after the super admin approves */
+setInterval(async () => {
+  if (!S.profile || !S._locked) return;
+  S._subAt = 0;
+  if (await schoolSubOK()) { S._locked = false; toast('Payment approved. Your school now has access.'); route(); }
+}, 30000);
+addEventListener('hashchange', payNotice);
+setTimeout(payNotice, 3000);
+
 /* ============ SCHOOLS (super admin): subscribed and not subscribed, add and delete ============ */
 PAGE_FN.schools = async () => {
   await loadSchools(); await loadPlans();
@@ -2571,13 +2590,25 @@ PAGE_FN.schools = async () => {
   try { subs = await DB.select('subscriptions', {}); } catch { warn = '<div class="note err">Subscriptions could not be read, so every school shows as not subscribed.</div>'; }
   const rows = S.schools.map(x => ({ x, a: activeSub(subs.filter(k => k.school_id === x.id)) }));
   const list = (title, items, on) => `<div class="card"><h2>${title} (${items.length})</h2><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>DISTRICT</th>${on ? '<th>PLAN</th><th>ENDS</th>' : ''}<th></th></tr></thead><tbody>${items.map(({ x, a }) => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.district)}</td>${on ? `<td>${esc((PLANS().find(p => p.id === a.plan) || {}).name || a.plan)}</td><td>${endLabel(a.ends_on)}</td>` : ''}<td><div><button class="btn ghost sm" data-scdel="${x.id}" style="color:#b00020">Delete</button></div></td></tr>`).join('') || `<tr><td colspan="${on ? 5 : 3}" class="muted center">${on ? 'No school has an active subscription yet.' : 'Every school is subscribed.'}</td></tr>`}</tbody></table></div></div>`;
-  return pageHead('Schools', 'Subscribed schools, and schools still to subscribe.', '<button class="btn gold" data-scadd>+ Add school</button>') + warn + list('Subscribed schools', rows.filter(r => r.a), true) + list('Not subscribed or expired', rows.filter(r => !r.a), false);
+  const nameOf = id => (S.schools.find(k => k.id === id) || {}).name || 'Unknown school';
+  const pend = subs.filter(k => k.status === 'pending');
+  const waiting = pend.length ? `<div class="card"><h2>Payments waiting for you (${pend.length})</h2><p class="muted">Confirm the money has arrived before giving access.</p>${pend.map(k => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #ddd"><span><b>${esc(nameOf(k.school_id))}</b><br>${zmw(k.amount)} by ${esc(netName(k.method))}, reference ${esc(k.reference)}</span><button class="btn gold" data-scgive="${k.id}">Give access to ${esc(nameOf(k.school_id))}</button></div>`).join('')}</div>` : '';
+  return pageHead('Schools', 'Subscribed schools, and schools still to subscribe.', '<button class="btn gold" data-scadd>+ Add school</button>') + warn + waiting + list('Subscribed schools', rows.filter(r => r.a), true) + list('Not subscribed or expired', rows.filter(r => !r.a), false);
 };
 PAGE_AFTER.schools = el => {
   const reload = async () => { await loadSchools(); S.school = S.schools.find(k => S.school && k.id === S.school.id) || S.schools[0] || null; if (S.school) await loadSchoolData(); renderShell(); route(); };
   el.addEventListener('click', e => {
     if (!isSuper()) return;
     if (e.target.closest('[data-scadd]')) modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [n] = await DB.insert('schools', schoolPayload(f)); await seedDepartments(n.id, n.level); await DB.audit('school.add', f.name); await reload(); toast('School added'); } });
+    const g = e.target.closest('[data-scgive]');
+    if (g) guard(async () => {
+      const all = await DB.select('subscriptions', {}), k = all.find(y => y.id === g.dataset.scgive); if (!k || k.status !== 'pending') return route();
+      const name = (S.schools.find(y => y.id === k.school_id) || {}).name;
+      if (!await confirmBox(`Give access to ${name}? Check that ${zmw(k.amount)} has arrived (reference ${esc(k.reference)}).`, 'Give access')) return;
+      await loadPlans();
+      await DB.update('subscriptions', k.id, { status: 'active', ...periodFor(all.filter(y => y.school_id === k.school_id && y.id !== k.id), PLANS().find(y => y.id === k.plan) || { months: 4 }) });
+      await DB.audit('subscription.approve', k.reference || k.id); toast('Access given to ' + name); payNotice(); route();
+    });
     const d = e.target.closest('[data-scdel]'); if (!d) return;
     const x = S.schools.find(k => k.id === d.dataset.scdel); if (!x) return;
     modal({ title: 'Delete school', body: `<p><b>This permanently deletes ${esc(x.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, ok: 'Delete forever', onOk: async () => { if ($('#delName').value.trim() !== x.name) { toast('Name does not match', true); return false; } await DB.remove('schools', x.id); await DB.audit('school.delete', x.name); if (S.school && S.school.id === x.id) S.school = null; await reload(); toast('School deleted'); } });
@@ -2601,7 +2632,7 @@ PAGE_FN.subscription = async () => {
   ${mobile ? `<div class="field"><label>Mobile money number that will pay</label><input id="sbPhone" inputmode="tel" placeholder="e.g. 0961 234 567" value="${esc(lsGet('lme_subphone', ''))}"></div>` : ''}</div>
   <div class="row"><b>Total: ${zmw(plan.amount)}</b><div style="flex:1"></div>${CFG.FLW_PUBLIC_KEY || !LIVE ? `<button class="btn gold" id="sbPay">${!LIVE ? 'Simulate payment (demo)' : mobile ? 'Pay with mobile money' : 'Pay with card'}</button>` : ''}</div>
   ${LIVE && !CFG.FLW_PUBLIC_KEY ? `<p class="muted" style="margin-bottom:0">${mobile ? 'Online payment is not switched on yet. Pay manually below.' : 'Card payment is not switched on yet. Ask the Ministry administrator, or pay by mobile money.'}</p>` : ''}</div>
-  ${mobile ? `<div class="card"><h2>Pay by mobile money, then submit the reference</h2><p class="muted">Send <b>${zmw(plan.amount)}</b> on ${esc(netName(m))} to ${num ? `<b>${esc(num)}</b>${payInfo().name ? ' (' + esc(payInfo().name) + ')' : ''}` : 'the number given by the Ministry'}, then type the transaction ID from the confirmation SMS. The Ministry confirms it and your subscription starts.</p><div class="row"><input id="sbRef" placeholder="Transaction ID" style="min-width:220px"><button class="btn" id="sbManual">Submit payment reference</button></div></div>` : ''}
+  ${mobile ? `<div class="card"><h2>Pay by mobile money, then submit the reference</h2><p class="muted">Send <b>${zmw(plan.amount)}</b> on ${esc(netName(m))} to ${num ? `<b>${esc(num)}</b>${payInfo().name ? ' (' + esc(payInfo().name) + ')' : ''}` : 'the number given by the Ministry'}, then enter the payment code (transaction ID) from the confirmation SMS. The system opens once the super administrator approves it.</p><div class="row"><input id="sbRef" placeholder="Payment code from SMS" style="min-width:220px"><button class="btn" id="sbManual">Submit payment code</button></div></div>` : ''}
   <div class="card"><h2>Payment history</h2>${subHistory(subs, false)}</div>`;
 };
 PAGE_AFTER.subscription = el => {
@@ -2637,7 +2668,8 @@ PAGE_AFTER.subscription = el => {
     const fw = FlutterwaveCheckout({ public_key: CFG.FLW_PUBLIC_KEY, tx_ref: 'LME-' + uid(), amount: p.amount, currency: 'ZMW', payment_options: SUBF.method === 'card' ? 'card' : 'mobilemoneyzambia',
       customer: { email: S.profile.email, phone_number: phone, name: S.profile.full_name || S.school.name }, customizations: { title: 'LME Termly Report Form System', description: `${p.name} subscription: ${S.school.name}` },
       callback: r => { try { fw.close(); } catch { } if (/success|complet/i.test(r.status)) guard(async () => { await save('pending', String(r.transaction_id || r.tx_ref)); toast('Payment sent. Your subscription starts once the Ministry confirms it.'); }); else toast('Payment was not completed', true); } }); });
-  const mn = $('#sbManual', el); if (mn) mn.onclick = () => guard(async () => { const ref = $('#sbRef').value.trim(); if (ref.length < 4) return toast('Enter the transaction ID from your payment SMS', true); lsSet('lme_subphone', ph()); await save('pending', ref); toast('Submitted. The Ministry will confirm your payment.'); });
+  const mn = $('#sbManual', el); if (mn) mn.onclick = () => guard(async () => { const ref = $('#sbRef').value.trim(); if (ref.length < 4) return toast('Enter the payment code from your SMS', true);
+      const used = await DB.select('subscriptions', { school_id: S.school.id }); if (used.some(x => x.status !== 'rejected' && String(x.reference).toLowerCase() === ref.toLowerCase())) return toast('This payment code has already been submitted', true); lsSet('lme_subphone', ph()); await save('pending', ref); toast('Submitted. The Ministry will confirm your payment.'); });
 };
 
 async function schoolSubOK() {
