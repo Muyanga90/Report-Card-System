@@ -3519,6 +3519,12 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .rc[class*=th-] .rc-box .t{color:var(--a)}
 @media screen{#slipPrev [data-lbl]{cursor:pointer;text-decoration:underline dotted}}
 :root{--navy:#064E3B;--navy-d:#043527;--gold:#F2B705;--gold-d:#B8860B;--bg:#F3F8F5;--line:#CFE3D9;--copper:linear-gradient(135deg,#FFE08A 0%,#F2B705 55%,#C98F06 100%)}
+
+/* heading sizes: country, school, district, then ministry */
+.slip.rc .rc-hd .g{font-size:calc(24px * var(--hs,1))}
+.slip.rc .rc-hd .sn{font-size:calc(20px * var(--hs,1))}
+.slip.rc .rc-hd .w2{font-size:calc(16px * var(--hs,1))}
+.slip.rc .rc-hd .w{font-size:calc(12px * var(--hs,1))}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
