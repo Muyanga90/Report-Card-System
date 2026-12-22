@@ -1652,6 +1652,13 @@ function slipComments(comp, weak, n = 6) {
 const dmy = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-'); };
 const longDate = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
 function slipHTML(d) {
+  const html = slipBase(d), words = d.stamp && d.stamp.words; if (!words) return html;
+  const t = document.createElement('template'); t.innerHTML = html;
+  const w = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) { const n = w.currentNode, k = n.nodeValue.trim(); if (words[k] && !n.parentElement.closest('tbody td,.rc-meta b')) n.nodeValue = n.nodeValue.replace(k, () => words[k]); }
+  return t.innerHTML;
+}
+function slipBase(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
   const rowsH = subs.map((sn, i) => {
@@ -1683,7 +1690,7 @@ PAGE_FN.print = async () => {
   const rows = computedClass(c.id), ct = classTermOf(c.id, S.ctx.term, S.ctx.year);
   const notReady = subjectsOf(c.id).some(s => !rows.some(r => r.marks[subjectsOf(c.id).indexOf(s)] !== null));
   return head + `<div class="card noprint"><div class="row"><span class="${notReady ? 'pill warn' : 'pill ok'}">${notReady ? 'NOT READY – some subjects have no marks yet' : 'READY TO PRINT'}</span><span class="muted">${rows.length} pages to print</span>
-  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<div><button class="btn gold" id="ct_save">💾 Save dates</button></div>' : '<span class="muted">Dates are set by the administration.</span>'}
+  <label class="field" style="margin:0"><label>Next term opens</label><input type="date" id="ct_next" value="${ct.next_term_opens || ''}" ${isAdmin() ? '' : 'disabled'}></label><label class="field" style="margin:0"><label>Date issued</label><input type="date" id="ct_iss" value="${ct.date_issued || ''}" ${isAdmin() ? '' : 'disabled'}></label>${isAdmin() ? '<div><button class="btn gold" id="ct_save">💾 Save dates for whole school</button></div>' : '<span class="muted">Dates are set by the administration.</span>'}
   <div style="flex:1"></div>${canDL() ? '<button class="btn ghost" id="pSel">Print selected</button><button class="btn gold" id="pAll">Print whole class</button>' : '<span class="muted">View only. Printing and downloading are done by the administration; a parent downloads with the learner\'s access code.</span>'}</div>
   <div class="tw mt" style="max-height:200px"><table><tbody>${rows.map(r => `<tr><td style="width:30px">${canDL() ? `<input type="checkbox" class="pk" value="${r.id}">` : ''}</td><td>${r.sn ?? ''}</td><td>${esc(r.name)}</td><td>${r.sex || ''}</td><td>Pos ${r.position}</td><td><button class="btn ghost sm" data-prev="${r.id}">Preview</button></td></tr>`).join('')}</tbody></table></div></div>
   ${can('edit_stamp') ? `<div class="card noprint"><h2>Official date stamp</h2><p class="muted">The stamp is added automatically to <b>every</b> report form of this school (printing and the parent download). The automatic stamp shows the <b>Date issued</b> set above.</p>
@@ -1708,7 +1715,7 @@ PAGE_AFTER.print = el => {
     const dl = $('#stDel', el); if (dl) dl.onclick = async () => { if (await confirmBox('Remove the date stamp from all report forms of this school?', 'Remove stamp')) guard(async () => { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); _media = null; S.stamp = null; await DB.audit('stamp.remove', S.school.name); toast('Stamp removed'); route(); }); };
     $('#stSave', el).onclick = () => guard(async () => { const g = cfg(); if (g.mode === 'image' && !g.image) return toast('Choose a stamp image first', true); await saveStamp(g); await DB.audit('stamp.edit', g.on ? g.mode : 'off'); toast('Stamp saved'); route(); });
   } const rows = computedClass(c.id); const ct = () => classTermOf(c.id, S.ctx.term, S.ctx.year);
-  if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
+  if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { await DB.upsert('class_terms', S.classes.filter(k => k.school_id === S.school.id).map(k => ({ school_id: S.school.id, class_id: k.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null })), 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved for all classes'); route(); });
   el.addEventListener('click', e => {
     const x = e.target.closest('#slipPrev [data-cm]'); if (!x) return;
     const kind = x.dataset.cm, lid = x.dataset.lid;
@@ -2789,7 +2796,17 @@ function textNodeAt(e) {
   if (n && n.nodeType === 3 && !txtSkip(n) && TXT_ORIG.has(n) !== undefined && n.nodeValue.trim()) return n;
   for (const c of e.target.childNodes) if (c.nodeType === 3 && c.nodeValue.trim() && !txtSkip(c)) return c; return null;
 }
+function editCardWord(n) {
+  if (!isAdmin()) return toast('Only school administrators can edit report cards', true);
+  const cur = n.nodeValue.trim(), words = { ...((S.stamp && S.stamp.words) || {}) };
+  const orig = Object.keys(words).find(k => words[k] === cur) || cur;
+  if (/^[\d\s.,%/:;+\-–·&]*$/.test(orig) || n.parentElement.closest('tbody td,.rc-meta b')) return toast('Numbers and learner data cannot be edited here', true);
+  modal({ title: 'Edit report card wording', body: `<p class="muted">Applies to <b>every report card of ${esc(S.school.name)}</b>. Leave empty to restore the original.</p><input id="cwText" style="width:100%" value="${esc(cur)}">`, onOk: async () => {
+    const v = $('#cwText').value.trim(); if (!v || v === orig) delete words[orig]; else words[orig] = v;
+    await saveStamp({ ...(S.stamp || { on: false }), words }); toast('Saved for all report cards'); route(); } });
+}
 function openWordEditor(n) {
+  if (n.parentElement.closest('#slipPrev .slip')) return editCardWord(n);
   const orig = (TXT_ORIG.has(n) ? TXT_ORIG.get(n) : n.nodeValue).trim(), cur = TXT[orig] || orig, scope = txtScope();
   if (/^[\d\s.,%/:;+\-–·&]*$/.test(orig)) return toast('Numbers and learner data cannot be edited here', true);
   modal({ title: 'Edit word / sentence', body: `<p class="muted" style="margin-top:0">${isSuper() ? 'This change applies to <b>all schools</b>.' : 'This change applies to <b>your school</b> only.'}</p><div class="field"><label>Original text</label><div class="note" style="margin:0">${esc(orig)}</div></div><div class="field"><label>New text</label><textarea name="t" style="min-height:90px">${esc(cur)}</textarea></div><button class="btn ghost sm" id="twReset" type="button">Reset to original</button>`, ok: 'Save change',
@@ -3525,6 +3542,12 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .slip.rc .rc-hd .sn{font-size:calc(20px * var(--hs,1))}
 .slip.rc .rc-hd .w2{font-size:calc(16px * var(--hs,1))}
 .slip.rc .rc-hd .w{font-size:calc(12px * var(--hs,1))}
+
+/* report card heading: each line smaller than the one above, school name smallest */
+.slip.rc .rc-hd .g{font-size:calc(24px * var(--hs,1))}
+.slip.rc .rc-hd .w{font-size:calc(20px * var(--hs,1))}
+.slip.rc .rc-hd .w2{font-size:calc(17px * var(--hs,1))}
+.slip.rc .rc-hd .sn{font-size:calc(14px * var(--hs,1))}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
