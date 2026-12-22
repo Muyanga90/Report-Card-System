@@ -1600,8 +1600,16 @@ document.addEventListener('dblclick', e => {
   img.classList.remove('moved'); img.removeAttribute('style'); delete S.stamp.x; delete S.stamp.y; keepStamp();
 });
 const stampSrc = (cfg, school, issued) => !cfg || !cfg.on ? '' : (cfg.mode === 'image' && cfg.image ? cfg.image : makeStamp(school.name, issued, cfg));
-async function loadStamp(name) { try { const r = (await DB.select('site_images', { kind: 'stamp', title: name })).pop(); return jparse(r); } catch { return null; } }
-async function saveStamp(cfg) { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); await DB.insert('site_images', { kind: 'stamp', title: S.school.name, data: JSON.stringify(cfg) }); _media = null; S.stamp = cfg; }
+const stampRows = async name => (await DB.select('site_images', { kind: 'stamp', title: name })).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+async function loadStamp(name) { try { return jparse((await stampRows(name)).pop()); } catch { return null; } }
+async function saveStamp(cfg) {
+  const old = await stampRows(S.school.name), data = JSON.stringify(cfg);
+  await DB.insert('site_images', { kind: 'stamp', title: S.school.name, data, created_at: new Date().toISOString() });
+  for (const o of old) await DB.remove('site_images', o.id);
+  const now = (await stampRows(S.school.name)).pop(); _media = null;
+  if (!now || now.data !== data) throw new Error('Not saved: the database kept the old settings. Send a screenshot of this message.');
+  S.stamp = cfg;
+}
 /* ---- report card in the official Ministry layout ---- */
 function classStats(rows, n) {
   const sat = [], avg = [];
