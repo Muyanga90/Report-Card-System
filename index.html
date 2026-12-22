@@ -1671,7 +1671,7 @@ function slipBase(d) {
   while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
   const weakSorted = [...weak], cm = slipComments(comp, weakSorted, +form >= 10 ? subs.length : 6), ok = comp.achieved;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
-  return `<div class="slip rc th-${(stamp && stamp.theme) || 'emerald'}" style="--fs:${(+(stamp && stamp.fs) || 100) / 100};--hs:${(+(stamp && stamp.hs) || 100) / 100}"><div class="rc-hd"><div class="g" data-lbl="h1">${esc((stamp && stamp.h1) || 'REPUBLIC OF ZAMBIA')}</div><div class="w" data-lbl="h2">${esc((stamp && stamp.h2) || 'MINISTRY OF EDUCATION')}</div>${school.district || (stamp && stamp.h3) ? `<div class="w2" data-lbl="h3">${esc((stamp && stamp.h3) || school.district.toUpperCase() + ' DISTRICT')}</div>` : ''}<div class="sn" data-lbl="h4">${esc((stamp && stamp.h4) || (school.name || '').toUpperCase())}</div></div>
+  return `<div class="slip rc th-${(stamp && stamp.theme) || 'emerald'}" style="--fs:${(+(stamp && stamp.fs) || 100) / 100};--hs:${(+(stamp && stamp.hs) || 100) / 100}"><div class="rc-hd"><div class="g" data-lbl="h1">${esc((stamp && stamp.h1) || 'REPUBLIC OF ZAMBIA')}</div><div class="w" data-lbl="h2">${esc(stamp && stamp.h2 && !/school\s*$/i.test(stamp.h2) ? stamp.h2 : 'MINISTRY OF EDUCATION')}</div>${school.district || (stamp && stamp.h3) ? `<div class="w2" data-lbl="h3">${esc((stamp && stamp.h3) || school.district.toUpperCase() + ' DISTRICT')}</div>` : ''}<div class="sn" data-lbl="h4">${esc((stamp && stamp.h4) || (school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar">TERM ${term} RESULTS</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
@@ -2788,7 +2788,7 @@ const txtScope = () => isSuper() || !S.school ? 'texts' : 'texts_' + S.school.id
 function refreshTXT() { TXT = Object.assign({}, TXTS.texts || {}, S.school ? TXTS['texts_' + S.school.id] || {} : {}); }
 function applyTexts(root) {
   root = root || $('#root'); if (!root) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), list = []; while (w.nextNode()) list.push(w.currentNode);
-  list.forEach(n => { if (txtSkip(n)) return; const orig = TXT_ORIG.has(n) ? TXT_ORIG.get(n) : n.nodeValue, key = orig.trim(); if (!key) return; if (!TXT_ORIG.has(n)) TXT_ORIG.set(n, orig);
+  list.forEach(n => { if (txtSkip(n) || n.parentElement.closest('.rc-hd')) return; const orig = TXT_ORIG.has(n) ? TXT_ORIG.get(n) : n.nodeValue, key = orig.trim(); if (!key) return; if (!TXT_ORIG.has(n)) TXT_ORIG.set(n, orig);
     const rep = TXT[key], want = rep ? orig.replace(key, () => rep) : orig; if (n.nodeValue !== want) n.nodeValue = want; });
 }
 function textNodeAt(e) {
@@ -3545,7 +3545,7 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 
 /* report card heading: each line smaller than the one above, school name smallest */
 .slip.rc .rc-hd .g{font-size:calc(24px * var(--hs,1))}
-.slip.rc .rc-hd .w{font-size:calc(20px * var(--hs,1))}
+.slip.rc .rc-hd .w{font-size:calc(22px * var(--hs,1))}
 .slip.rc .rc-hd .w2{font-size:calc(17px * var(--hs,1))}
 .slip.rc .rc-hd .sn{font-size:calc(14px * var(--hs,1))}
 </style>
