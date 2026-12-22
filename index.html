@@ -1059,6 +1059,7 @@ const PAGES = [
   { k: 'ranking', t: 'Class Ranking', i: 'list', r: ['*'] },
   { k: 'schedule', t: 'Mark Schedule', i: 'table', r: ['*'] },
   { k: 'stats', t: 'School Statistics', i: 'chart', r: ['*'] },
+  { k: 'schools', t: 'Schools', i: 'school', r: ['super_admin'] },
   { g: 'School set-up' },
   { k: 'classes', t: 'Classes', i: 'book', r: ['*'] },
   { k: 'staff', t: 'Staff & Subjects', i: 'users', r: ['*'] },
@@ -1077,7 +1078,7 @@ const PAGES = [
 ];
 function renderShell() {
   const opts = isSuper() ? `<select id="schoolSel" title="Working school">${S.schools.map(s => `<option value="${s.id}" ${S.school && s.id === S.school.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '';
-  const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).map(p => p.g ? `<div class="grp">${p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
+  const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
   $('#root').innerHTML = `${!LIVE ? '<div class="demo-banner">DEMO MODE &ndash; data is saved in this browser only. Add your Supabase keys in index.html to go live.</div>' : ''}
   <div id="app"><div id="top"><button id="menuBtn" aria-label="Menu">&#9776;</button><div class="brand"><i class="coa"><img src="${COA}" alt="Zambia coat of arms"></i><span>Termly Report Form System</span></div><div class="sp"></div>${opts}
   <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b>${esc(role().replace('_', ' '))}${S.school && !isSuper() ? ' &middot; ' + esc(S.school.name) : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
@@ -1097,12 +1098,28 @@ async function route() {
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
   const oldEl = $('#page'), el = oldEl.cloneNode(false); oldEl.replaceWith(el); /* fresh element each render so page listeners never stack up */
   if (pg.k === 'overview') { el.innerHTML = '<p class="muted">Loading…</p>'; await guard(async () => { el.innerHTML = await PAGE_FN.overview(); PAGE_AFTER.overview(el); $('#main').scrollTop = 0; }); applyMedia(); return; }
-  if (!S.school && !(pg.k === 'myschool') && !(isSuper() && pg.k === 'admin')) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : role() === 'school_admin' ? 'You have no school yet. Open <a href="#/myschool">My School</a> to add your school.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
-  if (pg.k !== 'myschool' && !(await schoolSubOK()) && pg.k !== 'subscription') { if (role() === 'school_admin') { location.hash = '#/subscription'; return; } el.innerHTML = '<div class="card"><h2>Subscription inactive</h2><p>Your school\'s subscription is not active. Please ask your school administrator to renew it.</p></div>'; return; }
+  if (!S.school && !(pg.k === 'myschool') && !(isSuper() && (pg.k === 'admin' || pg.k === 'schools'))) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : role() === 'school_admin' ? 'You have no school yet. Open <a href="#/myschool">My School</a> to add your school.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
+  S._locked = !(await schoolSubOK());
+  if (S._locked && !PAY_FREE.includes(pg.k)) { el.innerHTML = `<div class="card"><h2>${pg.t}</h2><p>${PAY_MSG}</p><button class="btn gold">Open ${pg.t}</button></div>`; payPrompt(); return; }
   el.innerHTML = '<p class="muted">Loading…</p>';
   await guard(async () => { el.innerHTML = await PAGE_FN[pg.k](); if (PAGE_AFTER[pg.k]) PAGE_AFTER[pg.k](el); $('#main').scrollTop = 0; }); applyMedia();
 }
 const PAGE_FN = {}, PAGE_AFTER = {};
+/* ---- unpaid schools: buttons stay visible, pressing one asks to subscribe ---- */
+const PAY_MSG = 'Subscribe to keep enjoying the services.';
+const PAY_FREE = ['home', 'panel', 'subscription', 'myschool'];
+function payPrompt() {
+  const admin = role() === 'school_admin';
+  modal({ title: 'Payment required', body: `<p><b>${PAY_MSG}</b></p>${admin ? '' : '<p>Please ask your school administrator to pay.</p>'}`, ok: admin ? 'Pay now' : 'OK', onOk: async () => { if (admin) location.hash = '#/subscription'; } });
+}
+window.addEventListener('click', e => {
+  if (!S.profile || !S._locked || !['school_admin', 'teacher'].includes(role()) || e.target.closest('#modalRoot,.dd-toggle')) return;
+  const link = e.target.closest('a[data-k]'), btn = e.target.closest('#page button, #page a, #page [data-k]');
+  const here = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
+  if (link ? PAY_FREE.includes(link.dataset.k) : !btn || here === 'subscription' || here === 'myschool') return;
+  if (!link && /#\/(subscription|myschool)/.test(btn.getAttribute('href') || '')) return;
+  e.preventDefault(); e.stopImmediatePropagation(); payPrompt();
+}, true);
 /* context bar: class / term / year selector shared by result pages */
 function ctxBar({ noClass } = {}) {
   const cs = S.classes.map(c => `<option value="${c.id}" ${c.id === S.ctx.classId ? 'selected' : ''}>${esc(classLabel(c))}</option>`).join('');
@@ -2173,8 +2190,9 @@ async function loadDepts() {
     if (LIVE) { const { data, error } = await sb.from('audit_log').select('*').eq('school_id', sid).eq('action', 'dept.config').order('at', { ascending: false }).limit(1); if (error) throw error; return data[0]; }
     const r = (await DB.select('audit_log', { school_id: sid, action: 'dept.config' })).sort((a, b) => String(a.at).localeCompare(String(b.at))); return r[r.length - 1];
   };
-  const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch { return []; } };
-  const reqs = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.request' }); } catch { return []; } };
+  S.deptErr = '';
+  const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch (e) { S.deptErr = (e && e.message) || String(e); return []; } };
+  const reqs = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.request' }); } catch (e) { S.deptErr = (e && e.message) || String(e); return []; } };
   const [last, rows, rq] = await Promise.all([cfg().catch(e => { cfgFailed = true; console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
@@ -2208,7 +2226,8 @@ PAGE_FN.departments = async () => {
     const hod = isHodOf(d);
     const cls = d.classes.map(id => S.classes.find(c => c.id === id)).filter(Boolean), learners = cls.reduce((n, c) => n + learnersOf(c.id).length, 0);
     const mem = teachers.filter(p => myDepts(p.id).includes(d.id));
-    const pend = teachers.filter(p => !mem.includes(p) && reqStatus(p.id, d.id) === 'pending');
+    const pend = Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').map(k => k.split('|')[0]).filter(id => !mem.some(p => p.id === id)).map(id => S.staff.find(p => p.id === id) || { id, full_name: 'A teacher (' + id.slice(0, 6) + ')' });
+    const canDecide = hod || (adm && !d.head), headP = d.head ? S.staff.find(x => x.id === d.head) : null;
     const meId = S.profile && S.profile.id, myState = role() === 'teacher' ? (myDepts(meId).includes(d.id) ? 'member' : reqStatus(meId, d.id)) : '';
     const rows = (d.classes.length || d.subjects.length) ? A.filter(x => (!d.classes.length || d.classes.includes(x.c.id)) && (!d.subjects.length || d.subjects.includes(U(x.s.name)))).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
     const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
@@ -2222,10 +2241,10 @@ PAGE_FN.departments = async () => {
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
     <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
-    ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join this department</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
-    ${hod ? `<div class="dp-sec"><b>Requests to join this department</b>${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span><button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button></div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
+    ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
+    ${hod || adm ? `<div class="dp-sec"><b>Requests to join this department</b>${!d.head && adm ? '<p class="muted" style="margin:4px 0">No head of department has been chosen yet. Choose one above so they can decide, or approve here as head teacher.</p>' : (adm && !hod && pend.length ? `<p class="muted" style="margin:4px 0">Waiting for ${esc(headP ? tn(headP) : 'the head of department')} to decide.</p>` : '')}${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span>${canDecide ? `<button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
     <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm ? 'has-x' : ''}">${esc(n)}${adm ? `<button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
-    ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">Add subject</button></div>` : ''}</div>
+    ${adm ? `<div class="dp-add noprint"><select data-pick="sub">${optList(subOpts, '', '— choose a subject —')}</select><button class="btn gold sm" data-act="addsub">+ Add</button></div>` : ''}</div>
     <div class="dp-sec"><b>Classes in this department</b><div class="chips">${cls.map(c => `<span class="chip cl ${hod ? 'has-x' : ''}">${esc(classLabel(c))}${hod ? `<button data-act="rmcls" data-v="${c.id}" aria-label="Remove ${esc(classLabel(c))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No classes yet. The head of department adds the classes teachers can choose from.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="cls">${optList(clsOpts, '', '— choose a class —')}</select><button class="btn gold sm" data-act="addcls">Add class</button></div>` : ''}</div>
     <div class="dp-sec"><b>Subject allocations</b>
@@ -2235,6 +2254,8 @@ PAGE_FN.departments = async () => {
   };
   const freeSubs = allSubs.filter(n => !S.depts.some(d => d.subjects.includes(n))), freeCls = clsAll.filter(c => !S.depts.some(d => d.classes.includes(c.id))), noDept = teachers.filter(p => !myDepts(p.id).length);
   return pageHead('Departments', `${esc(S.school.name)} · departments, their teachers, subjects, classes and allocations`) +
+    (S.deptErr && (adm || anyHod || role() === 'teacher') ? `<div class="card" style="border:2px solid #b3261e"><b style="color:#b3261e">Department requests could not be loaded</b><p class="muted" style="margin:6px 0 0">${esc(S.deptErr)}</p><p style="margin:6px 0 0">This usually means the database rule for department records has not been added. Ask the administrator to run the department SQL (all three department record types: dept.config, dept.member and dept.request).</p></div>` : '') +
+    (anyHod ? (() => { const n = S.depts.filter(isHodOf).reduce((a, d) => a + Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').length, 0); return n ? `<div class="card" style="border:2px solid #c9a227"><b>${n} teacher${n === 1 ? '' : 's'} waiting for your approval</b><p class="muted" style="margin:4px 0 0">Open your department below and press Approve or Reject.</p></div>` : ''; })() : '') +
     deptPickCard() +
     (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. A class can be in several departments; a subject belongs to one.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers, subjects and classes.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
@@ -2270,7 +2291,8 @@ PAGE_AFTER.departments = el => {
     if (act === 'reqcancel') return run('Request cancelled', () => saveRequest(S.profile.id, d.id, 'cancelled'));
     /* who may do what: the administrator sets up departments and heads; only the head of a department admits its teachers and adds its classes */
     if (['ren', 'rmdept', 'addsub', 'rmsub', 'alloc-add', 'alloc-rm'].includes(act) && !isAdmin()) return toast('Only the administrator can do this', true);
-    if (['addmem', 'rmmem', 'addcls', 'rmcls', 'approve', 'reject'].includes(act) && !isHodOf(d)) return toast('Only the head of this department can add or remove its teachers and classes', true);
+    if (['approve', 'reject'].includes(act) && !isHodOf(d) && !(isAdmin() && !d.head)) return toast('Only the head of this department can approve or reject requests', true);
+    if (['addmem', 'rmmem', 'addcls', 'rmcls'].includes(act) && !isHodOf(d)) return toast('Only the head of this department can add or remove its teachers and classes', true);
     if (act === 'ren') { const n = (prompt('Department name', d.name) || '').trim(); if (!n || n === d.name) return; if (S.depts.some(x => x !== d && U(x.name) === U(n))) return toast('That name is already used', true); d.name = n; return commit('Department renamed'); }
     if (act === 'rmdept') { if (!await confirmBox(`Remove the ${d.name} department? Its teachers, subjects and classes are not deleted, they just stop belonging to it.`, 'Remove department')) return; S.depts = S.depts.filter(x => x !== d); return commit('Department removed'); }
     if (act === 'addmem') { const tid = pick('mem'); if (!tid) return toast('Choose a teacher first', true); const cur = myDepts(tid); if (cur.length >= MAX_DEPTS) return toast(`That teacher is already in ${MAX_DEPTS} departments`, true); return run('Teacher added to ' + d.name, () => saveMember(tid, [...cur, d.id])); }
@@ -2542,6 +2564,57 @@ async function subBannerHTML() {
 const subHistory = (subs, withSchool) => `<div class="tw"><table class="zebra"><thead><tr><th>DATE</th>${withSchool ? '<th>SCHOOL</th>' : ''}<th>PLAN</th><th class="n">AMOUNT</th><th>PAID WITH</th><th>REFERENCE</th><th>PERIOD</th><th>STATUS</th>${withSchool ? '<th></th>' : ''}</tr></thead><tbody>
   ${subs.map(x => `<tr><td>${fmtDate(String(x.created_at).slice(0, 10))}</td>${withSchool ? `<td>${esc((S.schools.find(k => k.id === x.school_id) || {}).name)}</td>` : ''}<td>${esc((PLANS().find(p => p.id === x.plan) || {}).name || x.plan)}</td><td class="n">${zmw(x.amount)}</td><td>${esc(netName(x.method))}${x.phone ? '<br><span class="muted">' + esc(x.phone) + '</span>' : ''}</td><td>${esc(x.reference)}</td><td>${x.starts_on ? fmtDate(x.starts_on) + ' – ' + endLabel(x.ends_on) : '–'}</td><td><span class="pill ${SUB_CLS[subLabel(x)]}">${subLabel(x).toUpperCase()}</span></td>
   ${withSchool ? `<td>${x.status === 'pending' ? `<button class="btn gold sm" data-sa="approve:${x.id}">Approve</button> <button class="btn ghost sm" data-sa="reject:${x.id}">Reject</button>` : x.status === 'active' ? `<button class="btn ghost sm" data-sa="revoke:${x.id}">Revoke</button>` : ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="9" class="muted center">No payments yet.</td></tr>`}</tbody></table></div>`;
+/* ---- tells the super admin when a school has paid; checks every minute ---- */
+async function payNotice() {
+  let n = 0;
+  if (S.profile && isSuper()) { try { n = (await DB.select('subscriptions', { status: 'pending' })).length; } catch { return; } }
+  let b = document.getElementById('payNote');
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('a'); b.id = 'payNote'; b.className = 'btn gold noprint'; b.href = '#/schools'; b.style.cssText = 'position:fixed;left:12px;bottom:80px;z-index:50;text-decoration:none'; document.body.appendChild(b); }
+  b.textContent = `${n} payment(s) waiting: give access`;
+}
+setInterval(payNotice, 60000);
+/* a locked school opens by itself soon after the super admin approves */
+setInterval(async () => {
+  if (!S.profile || !S._locked) return;
+  S._subAt = 0;
+  if (await schoolSubOK()) { S._locked = false; toast('Payment approved. Your school now has access.'); route(); }
+}, 30000);
+addEventListener('hashchange', payNotice);
+setTimeout(payNotice, 3000);
+
+/* ============ SCHOOLS (super admin): subscribed and not subscribed, add and delete ============ */
+PAGE_FN.schools = async () => {
+  await loadSchools(); await loadPlans();
+  let subs = [], warn = '';
+  try { subs = await DB.select('subscriptions', {}); } catch { warn = '<div class="note err">Subscriptions could not be read, so every school shows as not subscribed.</div>'; }
+  const rows = S.schools.map(x => ({ x, a: activeSub(subs.filter(k => k.school_id === x.id)) }));
+  const list = (title, items, on) => `<div class="card"><h2>${title} (${items.length})</h2><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>DISTRICT</th>${on ? '<th>PLAN</th><th>ENDS</th>' : ''}<th></th></tr></thead><tbody>${items.map(({ x, a }) => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.district)}</td>${on ? `<td>${esc((PLANS().find(p => p.id === a.plan) || {}).name || a.plan)}</td><td>${endLabel(a.ends_on)}</td>` : ''}<td><div><button class="btn ghost sm" data-scdel="${x.id}" style="color:#b00020">Delete</button></div></td></tr>`).join('') || `<tr><td colspan="${on ? 5 : 3}" class="muted center">${on ? 'No school has an active subscription yet.' : 'Every school is subscribed.'}</td></tr>`}</tbody></table></div></div>`;
+  const nameOf = id => (S.schools.find(k => k.id === id) || {}).name || 'Unknown school';
+  const pend = subs.filter(k => k.status === 'pending');
+  const waiting = pend.length ? `<div class="card"><h2>Payments waiting for you (${pend.length})</h2><p class="muted">Confirm the money has arrived before giving access.</p>${pend.map(k => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #ddd"><span><b>${esc(nameOf(k.school_id))}</b><br>${zmw(k.amount)} by ${esc(netName(k.method))}, reference ${esc(k.reference)}</span><button class="btn gold" data-scgive="${k.id}">Give access to ${esc(nameOf(k.school_id))}</button></div>`).join('')}</div>` : '';
+  return pageHead('Schools', 'Subscribed schools, and schools still to subscribe.', '<button class="btn gold" data-scadd>+ Add school</button>') + warn + waiting + list('Subscribed schools', rows.filter(r => r.a), true) + list('Not subscribed or expired', rows.filter(r => !r.a), false);
+};
+PAGE_AFTER.schools = el => {
+  const reload = async () => { await loadSchools(); S.school = S.schools.find(k => S.school && k.id === S.school.id) || S.schools[0] || null; if (S.school) await loadSchoolData(); renderShell(); route(); };
+  el.addEventListener('click', e => {
+    if (!isSuper()) return;
+    if (e.target.closest('[data-scadd]')) modal({ title: 'Add school', wide: true, body: schoolForm(), onOk: async m => { const f = formData(m); if (!f.name) { toast('School name is required', true); return false; } const [n] = await DB.insert('schools', schoolPayload(f)); await seedDepartments(n.id, n.level); await DB.audit('school.add', f.name); await reload(); toast('School added'); } });
+    const g = e.target.closest('[data-scgive]');
+    if (g) guard(async () => {
+      const all = await DB.select('subscriptions', {}), k = all.find(y => y.id === g.dataset.scgive); if (!k || k.status !== 'pending') return route();
+      const name = (S.schools.find(y => y.id === k.school_id) || {}).name;
+      if (!await confirmBox(`Give access to ${name}? Check that ${zmw(k.amount)} has arrived (reference ${esc(k.reference)}).`, 'Give access')) return;
+      await loadPlans();
+      await DB.update('subscriptions', k.id, { status: 'active', ...periodFor(all.filter(y => y.school_id === k.school_id && y.id !== k.id), PLANS().find(y => y.id === k.plan) || { months: 4 }) });
+      await DB.audit('subscription.approve', k.reference || k.id); toast('Access given to ' + name); payNotice(); route();
+    });
+    const d = e.target.closest('[data-scdel]'); if (!d) return;
+    const x = S.schools.find(k => k.id === d.dataset.scdel); if (!x) return;
+    modal({ title: 'Delete school', body: `<p><b>This permanently deletes ${esc(x.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, ok: 'Delete forever', onOk: async () => { if ($('#delName').value.trim() !== x.name) { toast('Name does not match', true); return false; } await DB.remove('schools', x.id); await DB.audit('school.delete', x.name); if (S.school && S.school.id === x.id) S.school = null; await reload(); toast('School deleted'); } });
+  });
+};
+
 PAGE_FN.subscription = async () => {
   await loadPlans();
   const head = pageHead('Subscription', isSuper() ? 'Approve payments and see which schools are subscribed.' : `${esc(S.school.name)}: subscribe or renew with mobile money or card.`, isSuper() ? '<button class="btn gold" id="goFree">+ Give free access</button>' : ''); let subs;
@@ -2559,7 +2632,7 @@ PAGE_FN.subscription = async () => {
   ${mobile ? `<div class="field"><label>Mobile money number that will pay</label><input id="sbPhone" inputmode="tel" placeholder="e.g. 0961 234 567" value="${esc(lsGet('lme_subphone', ''))}"></div>` : ''}</div>
   <div class="row"><b>Total: ${zmw(plan.amount)}</b><div style="flex:1"></div>${CFG.FLW_PUBLIC_KEY || !LIVE ? `<button class="btn gold" id="sbPay">${!LIVE ? 'Simulate payment (demo)' : mobile ? 'Pay with mobile money' : 'Pay with card'}</button>` : ''}</div>
   ${LIVE && !CFG.FLW_PUBLIC_KEY ? `<p class="muted" style="margin-bottom:0">${mobile ? 'Online payment is not switched on yet. Pay manually below.' : 'Card payment is not switched on yet. Ask the Ministry administrator, or pay by mobile money.'}</p>` : ''}</div>
-  ${mobile ? `<div class="card"><h2>Pay by mobile money, then submit the reference</h2><p class="muted">Send <b>${zmw(plan.amount)}</b> on ${esc(netName(m))} to ${num ? `<b>${esc(num)}</b>${payInfo().name ? ' (' + esc(payInfo().name) + ')' : ''}` : 'the number given by the Ministry'}, then type the transaction ID from the confirmation SMS. The Ministry confirms it and your subscription starts.</p><div class="row"><input id="sbRef" placeholder="Transaction ID" style="min-width:220px"><button class="btn" id="sbManual">Submit payment reference</button></div></div>` : ''}
+  ${mobile ? `<div class="card"><h2>Pay by mobile money, then submit the reference</h2><p class="muted">Send <b>${zmw(plan.amount)}</b> on ${esc(netName(m))} to ${num ? `<b>${esc(num)}</b>${payInfo().name ? ' (' + esc(payInfo().name) + ')' : ''}` : 'the number given by the Ministry'}, then enter the payment code (transaction ID) from the confirmation SMS. The system opens once the super administrator approves it.</p><div class="row"><input id="sbRef" placeholder="Payment code from SMS" style="min-width:220px"><button class="btn" id="sbManual">Submit payment code</button></div></div>` : ''}
   <div class="card"><h2>Payment history</h2>${subHistory(subs, false)}</div>`;
 };
 PAGE_AFTER.subscription = el => {
@@ -2595,13 +2668,15 @@ PAGE_AFTER.subscription = el => {
     const fw = FlutterwaveCheckout({ public_key: CFG.FLW_PUBLIC_KEY, tx_ref: 'LME-' + uid(), amount: p.amount, currency: 'ZMW', payment_options: SUBF.method === 'card' ? 'card' : 'mobilemoneyzambia',
       customer: { email: S.profile.email, phone_number: phone, name: S.profile.full_name || S.school.name }, customizations: { title: 'LME Termly Report Form System', description: `${p.name} subscription: ${S.school.name}` },
       callback: r => { try { fw.close(); } catch { } if (/success|complet/i.test(r.status)) guard(async () => { await save('pending', String(r.transaction_id || r.tx_ref)); toast('Payment sent. Your subscription starts once the Ministry confirms it.'); }); else toast('Payment was not completed', true); } }); });
-  const mn = $('#sbManual', el); if (mn) mn.onclick = () => guard(async () => { const ref = $('#sbRef').value.trim(); if (ref.length < 4) return toast('Enter the transaction ID from your payment SMS', true); lsSet('lme_subphone', ph()); await save('pending', ref); toast('Submitted. The Ministry will confirm your payment.'); });
+  const mn = $('#sbManual', el); if (mn) mn.onclick = () => guard(async () => { const ref = $('#sbRef').value.trim(); if (ref.length < 4) return toast('Enter the payment code from your SMS', true);
+      const used = await DB.select('subscriptions', { school_id: S.school.id }); if (used.some(x => x.status !== 'rejected' && String(x.reference).toLowerCase() === ref.toLowerCase())) return toast('This payment code has already been submitted', true); lsSet('lme_subphone', ph()); await save('pending', ref); toast('Submitted. The Ministry will confirm your payment.'); });
 };
 
 async function schoolSubOK() {
-  if (!CFG.REQUIRE_SUBSCRIPTION || !S.school || !['school_admin', 'teacher'].includes(role())) return true;
+  if (!S.school || !['school_admin', 'teacher'].includes(role())) return true;
   if (S._subAt && Date.now() - S._subAt < 30000 && S._subSch === S.school.id) return S._subOK;
   try { S._subOK = !!activeSub(await DB.select('subscriptions', { school_id: S.school.id })); } catch { S._subOK = !LIVE; }
+  if (!S._subOK) { try { await loadFree(); S._subOK = FREE.some(f => f.user_id === S.profile.id && f.ends_on >= todayStr()); } catch { } }
   S._subAt = Date.now(); S._subSch = S.school.id; return S._subOK;
 }
 
@@ -3039,6 +3114,7 @@ function renderParentPortal() {
   function makeMenu(box, items, label, before) {
     const t = document.createElement('button'), m = document.createElement('div');
     t.type = 'button'; t.className = 'dd-toggle noprint'; t.textContent = label;
+    if (label === '⋯') { t.classList.add('dd-more'); t.title = 'More actions'; t.setAttribute('aria-label', 'More actions'); }
     m.className = 'dd-menu noprint'; m.id = 'dd' + (++n); m.popover = 'auto';
     t.setAttribute('popovertarget', m.id);
     box.insertBefore(t, before || items[0]); box.insertBefore(m, t.nextSibling);
@@ -3059,14 +3135,33 @@ function renderParentPortal() {
       const cur = items.find(i => i.matches('.on,.gold'));
       return (items[0].dataset.as ? '' : 'View: ') + (cur ? cur.textContent.trim() : 'choose');
     }
-    if (box.tagName === 'TD') return 'Options';
+    if (box.tagName === 'TD' || box.closest('.dp')) return '⋯';
     const text = items.map(i => i.textContent).join(' ');
     if (/desktop mode/i.test(text)) return 'Enter the portal';
     if (/download|print|csv|pdf/i.test(text)) return 'Download / Print';
     return 'Actions';
   }
 
+  /* repeated row buttons become compact icon buttons (the full name shows on hover and for screen readers) */
+  const ROW_ICONS = {
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
+    preview: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+    unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 017.5-1.9"/>',
+    del: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'
+  };
+  const ROW_MAP = { edit: 'edit', preview: 'preview', lock: 'lock', unlock: 'unlock', delete: 'del', remove: 'del' };
+  function tidyRowButtons() {
+    document.querySelectorAll('#root td>button.btn,#root td>a.btn').forEach(b => {
+      if (b.classList.contains('ico') || b.closest('.dd-menu,#modalRoot')) return;
+      const label = b.textContent.trim(), key = ROW_MAP[label.toLowerCase()];
+      if (!key) return;
+      b.classList.add('ico'); b.title = label; b.setAttribute('aria-label', label);
+      b.innerHTML = `<svg viewBox="0 0 24 24">${ROW_ICONS[key]}</svg>`;
+    });
+  }
   function scan() {
+    tidyRowButtons();
     if (!HTMLElement.prototype.hasOwnProperty('popover')) return;   // very old browsers keep plain buttons
     /* top bar: account menu */
     const top = document.getElementById('top');
@@ -3080,14 +3175,17 @@ function renderParentPortal() {
       const bar = document.createElement('div'); bar.id = 'menubar'; bar.className = 'noprint';
       app.insertBefore(bar, side);
       let name = 'Main', links = [];
-      const flush = () => { if (!links.length) return; const holder = document.createElement('span'); bar.appendChild(holder); links.forEach(a => holder.appendChild(a)); makeMenu(holder, links, name); links = []; };
+      const flush = () => { if (!links.length) return; const holder = document.createElement('span'); holder.className = 'sec'; bar.appendChild(holder); links.forEach(a => holder.appendChild(a)); makeMenu(holder, links, name); links = []; };
       [...side.children].forEach(c => { if (c.classList.contains('grp')) { flush(); name = c.textContent; } else links.push(c.cloneNode(true)); });
       flush();
-      /* "Open a tool" sits right after the last section menu */
-      const tools = [...side.querySelectorAll('a')].filter(x => !['home', 'panel'].includes(x.dataset.k)).map(x => x.cloneNode(true));
-      if (tools.length) { const holder = document.createElement('span'); bar.appendChild(holder); tools.forEach(x => holder.appendChild(x)); makeMenu(holder, tools, 'Open a tool'); 
-        /* keep it on the same line as the menu before it (Ministry) */
-        const pair = document.createElement('span'); pair.className = 'dd-pair'; bar.insertBefore(pair, holder.previousSibling); pair.append(pair.nextSibling, holder); }
+      const solo = side.querySelector('a[data-k="schools"]');
+      if (solo) { const b = solo.cloneNode(true); b.className = 'menu-solo'; bar.prepend(b); }
+      /* phones: one tidy "Menu" button that lists every section once, instead of several wrapped buttons */
+      const all = [], mh = t => { const h = document.createElement('div'); h.className = 'mm-h'; h.textContent = t; return h; };
+      all.push(mh('Main'));
+      [...side.children].forEach(c => { if (c.classList.contains('grp')) all.push(mh(c.textContent)); else all.push(c.cloneNode(true)); });
+      const wrap = document.createElement('span'); wrap.className = 'menu-all-wrap'; bar.appendChild(wrap); all.forEach(x => wrap.appendChild(x));
+      const mt = makeMenu(wrap, all, 'Menu'); mt.classList.add('menu-all'); mt.nextSibling.classList.add('mega');
       markActive();
     }
     /* control panel tiles and main-menu cards */
@@ -3103,6 +3201,9 @@ function renderParentPortal() {
   function markActive() {
     const k = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
     document.querySelectorAll('#menubar a').forEach(a => a.classList.toggle('on', a.dataset.k === k));
+    document.querySelectorAll('#menubar>.sec').forEach(h => { const t = h.querySelector(':scope>.dd-toggle'); if (t) t.classList.toggle('cur', !!h.querySelector('a.on')); });
+    const mt = document.querySelector('#menubar .menu-all'), cur = document.querySelector('#menubar .menu-all-wrap a.on');
+    if (mt) mt.textContent = cur ? 'Menu  ·  ' + cur.textContent.trim() : 'Menu';
   }
   addEventListener('hashchange', () => { markActive(); document.querySelectorAll('.dd-menu:popover-open').forEach(m => m.hidePopover()); });
 
@@ -3218,6 +3319,47 @@ body.phone table.subjtab td{border:0!important;padding:5px 2px!important;white-s
 body.phone table.subjtab td::before{content:attr(data-l);font-size:11px;font-weight:700;color:var(--mute);text-align:left;flex:0 0 36%}
 body.phone table.subjtab td select{flex:1;min-width:0;width:100%;font-size:16px}
 body.phone table.subjtab td:first-child{font-weight:700;color:var(--navy)}
+
+/* ===== Professional navigation: flat tabs, one clear dropdown per section, one "Menu" button on phones ===== */
+#top{min-height:60px;background:linear-gradient(90deg,#0B1730,#13233F 60%,#1B3358);border-bottom:1px solid rgba(201,162,39,.6);border-image:none;box-shadow:0 2px 14px rgba(0,0,0,.3)}
+#top>.dd-toggle{min-height:38px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.07);color:#fff;box-shadow:none;font-weight:600;font-size:13px}
+#top>.dd-toggle:hover{background:rgba(255,255,255,.14);filter:none}
+#menubar{display:flex;align-items:stretch;flex-wrap:wrap;gap:0;padding:0 12px;background:#0F1F3B;border-bottom:1px solid rgba(255,255,255,.09);grid-column:1/-1}
+#menubar>span{display:flex;align-items:stretch}
+#menubar .dd-toggle{min-height:46px;padding:0 18px;border-radius:0;border:0;border-bottom:3px solid transparent;background:transparent;color:#C9D4E6;box-shadow:none;font-weight:600;font-size:14px;letter-spacing:.01em}
+#menubar .dd-toggle:hover,#menubar .dd-toggle:focus-visible{background:rgba(255,255,255,.07);color:#fff;filter:none}
+#menubar .dd-toggle.cur,#menubar .dd-toggle:popover-open{color:#fff;border-bottom-color:var(--gold,#C9A227);background:rgba(255,255,255,.05)}
+#menubar .dd-toggle:after{font-size:10px;opacity:.65;margin-left:2px}
+#menubar .menu-all-wrap,#menubar .menu-all{display:none}
+.dd-menu{background:#fff;border:1px solid #D7DDE8;border-radius:12px;box-shadow:0 14px 38px rgba(11,23,48,.28);padding:6px;min-width:230px}
+.dd-menu>a,.dd-menu>button{border-radius:8px!important;padding:10px 12px!important;min-height:42px;font-size:14px;font-weight:500;color:#13233F!important;background:transparent!important}
+.dd-menu>a:hover,.dd-menu>button:hover{background:#EEF2F8!important}
+.dd-menu>a.on,.dd-menu>.on{background:#FBF3DC!important;color:#13233F!important;font-weight:700;box-shadow:inset 3px 0 0 var(--gold,#C9A227)}
+.dd-menu svg{stroke:#8A6A14}
+.dd-menu .mm-h{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#6B7A93;padding:12px 12px 4px}
+.dd-menu .mm-h:first-child{padding-top:6px}
+.dd-menu.mega{width:min(92vw,340px);max-height:78vh}
+.dd-toggle{box-shadow:none;border-radius:10px}
+@media(max-width:760px){
+  #menubar{padding:6px 10px}
+  #menubar>.sec{display:none}
+  #menubar .menu-all-wrap{display:block;width:100%}
+  #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-content:space-between;padding:0 16px;border:1px solid rgba(255,255,255,.22);border-radius:10px;background:rgba(255,255,255,.08);color:#fff;font-size:15px}
+  #menubar .menu-all.cur,#menubar .menu-all:popover-open{border-bottom-color:rgba(255,255,255,.22)}
+}
+body.phone #menubar{padding:6px 10px}body.phone #menubar>.sec{display:none}
+body.phone #menubar .menu-all-wrap{display:block;width:100%}
+body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-content:space-between;padding:0 16px;border:1px solid rgba(255,255,255,.22);border-radius:10px;background:rgba(255,255,255,.08);color:#fff;font-size:15px}
+
+/* compact row actions: icon buttons and a single "more" button */
+.btn.ico{width:34px;height:34px;min-height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:8px}
+.btn.ico svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.btn.ico.danger{color:#B3261E}
+.dd-toggle.dd-more{min-height:34px;width:38px;padding:0;justify-content:center;font-size:20px;line-height:1;letter-spacing:1px}
+.dd-toggle.dd-more:after{content:none}
+#menubar a.menu-solo{display:flex;align-items:center;gap:6px;padding:0 18px;min-height:46px;color:#fff;font-weight:700;text-decoration:none}
+#menubar a.menu-solo svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+#menubar a.menu-solo.on{border-bottom:3px solid var(--gold,#C9A227)}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
