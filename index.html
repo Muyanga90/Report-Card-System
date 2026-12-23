@@ -2626,6 +2626,33 @@ setInterval(async () => {
   if (document.hidden || !S.profile || role() !== 'teacher' || !document.getElementById('myDeptBox')) return;
   try { await loadDepts(); if (myDepts().length) { toast('Your department has been approved'); route(); } } catch { }
 }, 60000);
+/* ---- banner text size: the super admin presses A- / A+, everyone sees the chosen size ---- */
+let heroSize = null;
+const HERO_LINES = ['.hero>small,.ltitle>small', '.hero>h1,.ltitle>b', '.hero>h1+.fs-ctl+div,.hero>h1+div:not(.fs-ctl),.ltitle>span:not(.fs-ctl)'];
+function sizeHero() {
+  if (!heroSize) return;
+  HERO_LINES.forEach((sel, i) => document.querySelectorAll(sel).forEach(el => {
+    if (el.classList.contains('fs-ctl')) return;
+    if (!el.dataset.fs) el.dataset.fs = parseFloat(getComputedStyle(el).fontSize);
+    if (heroSize[i]) el.style.setProperty('font-size', el.dataset.fs * heroSize[i] + 'px', 'important');
+    const can = !!(S.profile && isSuper()), next = el.nextElementSibling, has = next && next.classList.contains('fs-ctl');
+    if (can && !has) el.insertAdjacentHTML('afterend', `<div class="fs-ctl noprint"><button type="button" data-hs="${i}" data-d="-1" aria-label="Smaller text">A−</button><button type="button" data-hs="${i}" data-d="1" aria-label="Bigger text">A+</button></div>`);
+  }));
+}
+let heroTimer;
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-hs]'); if (!b || !S.profile || !isSuper()) return;
+  e.preventDefault(); e.stopPropagation();
+  const i = +b.dataset.hs; heroSize[i] = Math.round(Math.max(.5, Math.min(2.5, (heroSize[i] || 1) + 0.1 * b.dataset.d)) * 10) / 10; sizeHero();
+  clearTimeout(heroTimer); heroTimer = setTimeout(async () => {
+    try { for (const o of await DB.select('site_images', { kind: 'stamp', title: '__hero__' })) await DB.remove('site_images', o.id); await DB.insert('site_images', { kind: 'stamp', title: '__hero__', data: JSON.stringify(heroSize) }); toast('Text size saved'); }
+    catch (err) { toast(err.message || 'Could not save the text size', true); }
+  }, 900);
+}, true);
+setTimeout(async () => {
+  heroSize = (await loadStamp('__hero__')) || [1, 1, 1];
+  new MutationObserver(sizeHero).observe(document.getElementById('root'), { childList: true, subtree: true }); sizeHero();
+}, 800);
 /* a locked school opens by itself soon after the super admin approves */
 setInterval(async () => {
   if (document.hidden || !S.profile || !S._locked) return;
@@ -3495,6 +3522,8 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 #side{background:#0F4A1F}
 #menubar{background:#14561F;border-bottom:4px solid #F7861E;box-shadow:0 3px 0 #171414,0 6px 0 #B11F29;margin-bottom:6px}
 .topbar{border-bottom:3px solid #F7861E}
+.fs-ctl{display:flex;gap:6px;justify-content:center;margin:4px 0}
+.fs-ctl button{min-width:36px;min-height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.45);color:#fff;font-weight:700;cursor:pointer}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
