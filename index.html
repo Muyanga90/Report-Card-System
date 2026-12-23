@@ -3295,7 +3295,7 @@ function renderParentPortal() {
       [...side.children].forEach(c => { if (c.classList.contains('grp')) { flush(); name = c.textContent; } else links.push(c.cloneNode(true)); });
       flush();
       const solo = side.querySelector('a[data-k="schools"]');
-      if (solo) { const b = solo.cloneNode(true); b.className = 'menu-solo'; bar.prepend(b); }
+      if (solo) { const b = solo.cloneNode(true); b.className = 'menu-solo'; const second = bar.querySelectorAll(':scope .dd-toggle')[1]; if (second) { let at = second; while (at.parentElement !== bar) at = at.parentElement; bar.insertBefore(b, at); } else bar.appendChild(b); }
       /* phones: one tidy "Menu" button that lists every section once, instead of several wrapped buttons */
       const all = [], mh = t => { const h = document.createElement('div'); h.className = 'mm-h'; h.textContent = t; return h; };
       all.push(mh('Main'));
