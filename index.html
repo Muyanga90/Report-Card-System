@@ -2093,24 +2093,29 @@ PAGE_FN.overview = async () => {
   if (!LIVE) return pageHead('Schools Overview', '') + '<div class="card"><p>Totals appear once the system is connected to Supabase.</p></div>';
   const { data, error } = await sb.rpc('scoped_school_totals'); if (error) throw new Error(error.message + ' (run supabase-scope.sql once in Supabase)');
   OV = data || []; const money = !(isDO() || isPO());
-  return pageHead('Schools Overview', isDO() ? 'Learners enrolled in each school of your district' : isPO() ? 'Learners enrolled in each school of your province' : 'Consolidated enrolment totals per school, to guide grant allocation', '<button class="btn ghost" id="ovCsv">Download CSV</button>') + `<div class="card">${money ? '<div class="row" style="margin-bottom:8px"><label>Grant per learner (ZMW)</label><input id="ovRate" type="number" min="0" step="0.01" style="max-width:150px" value="' + esc(lsGet('lme_rate', '') || '') + '"></div>' : ''}<input id="ovQ" placeholder="Search school or district…" style="margin-bottom:8px"><div style="overflow-x:auto" id="ovTbl"></div></div>`;
+  return pageHead('Schools Overview', isDO() ? 'Learners enrolled in each school of your district' : isPO() ? 'Learners enrolled in each school of your province' : 'Consolidated enrolment totals per school, to guide grant allocation', '<button class="btn ghost" id="ovCsv">Download CSV</button>') + `<div class="card">${money ? '<div class="row" style="margin-bottom:8px"><label>Grant per learner (ZMW)</label><input id="ovRate" type="number" min="0" step="0.01" style="max-width:150px" value="' + esc(lsGet('lme_rate', '') || '') + '"><select id="ovPer" aria-label="Period of the amount">' + [['month', 'per month'], ['term', 'per term'], ['year', 'per year']].map(o => '<option value="' + o[0] + '"' + (lsGet('lme_rate_per', 'term') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select><span class="muted">1 year = 3 terms = 12 months</span></div>' : ''}<input id="ovQ" placeholder="Search school or district…" style="margin-bottom:8px"><div style="overflow-x:auto" id="ovTbl"></div></div>`;
 };
 let OV = [];
 PAGE_AFTER.overview = () => {
   if (!$('#ovQ')) return;
   const money = !isDO(), full = !isDO();
   const rate = () => parseFloat($('#ovRate') ? $('#ovRate').value : '') || 0, fm = n => Number(n).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /* one year's amount for one learner, split into month, term and year */
+  const yearly = () => rate() * ({ month: 12, term: 3, year: 1 }[$('#ovPer') ? $('#ovPer').value : 'term']);
+  const parts = n => { const y = n * yearly(); return [y / 12, y / 3, y]; };
+  const cells = (n, t) => parts(n).map(v => '<' + t + '>' + fm(v) + '</' + t + '>').join('');
+  const heads = ['Per month (ZMW)', 'Per term (ZMW)', 'Per year (ZMW)'];
   const rows = () => { const q = ($('#ovQ').value || '').toLowerCase(); return OV.filter(r => !q || ((r.sname || '') + ' ' + (r.sdistrict || '')).toLowerCase().includes(q)); };
   const draw = () => {
-    const rs = rows(), sum = k => rs.reduce((a, r) => a + Number(r[k] || 0), 0), R = rate();
-    $('#ovTbl').innerHTML = '<table style="width:100%"><thead><tr><th>School</th>' + (full ? '<th>District</th>' : '') + '<th>Boys</th><th>Girls</th><th>Total</th>' + (full ? '<th>Classes</th><th>Teachers</th>' : '') + (money ? '<th>Grant (ZMW)</th>' : '') + '</tr></thead><tbody>' +
-      rs.map(r => '<tr><td>' + esc(r.sname) + '</td>' + (full ? '<td>' + esc(r.sdistrict || '') + '</td>' : '') + '<td>' + r.boys + '</td><td>' + r.girls + '</td><td><b>' + r.total + '</b></td>' + (full ? '<td>' + r.n_classes + '</td><td>' + r.n_teachers + '</td>' : '') + (money ? '<td>' + fm(r.total * R) + '</td>' : '') + '</tr>').join('') +
-      '</tbody><tfoot><tr><th>All schools (' + rs.length + ')</th>' + (full ? '<th></th>' : '') + '<th>' + sum('boys') + '</th><th>' + sum('girls') + '</th><th>' + sum('total') + '</th>' + (full ? '<th>' + sum('n_classes') + '</th><th>' + sum('n_teachers') + '</th>' : '') + (money ? '<th>' + fm(sum('total') * R) + '</th>' : '') + '</tr></tfoot></table>';
+    const rs = rows(), sum = k => rs.reduce((a, r) => a + Number(r[k] || 0), 0);
+    $('#ovTbl').innerHTML = '<table style="width:100%"><thead><tr><th>School</th>' + (full ? '<th>District</th>' : '') + '<th>Boys</th><th>Girls</th><th>Total</th>' + (full ? '<th>Classes</th><th>Teachers</th>' : '') + (money ? heads.map(h => '<th>' + h + '</th>').join('') : '') + '</tr></thead><tbody>' +
+      rs.map(r => '<tr><td>' + esc(r.sname) + '</td>' + (full ? '<td>' + esc(r.sdistrict || '') + '</td>' : '') + '<td>' + r.boys + '</td><td>' + r.girls + '</td><td><b>' + r.total + '</b></td>' + (full ? '<td>' + r.n_classes + '</td><td>' + r.n_teachers + '</td>' : '') + (money ? cells(r.total, 'td') : '') + '</tr>').join('') +
+      '</tbody><tfoot><tr><th>All schools (' + rs.length + ')</th>' + (full ? '<th></th>' : '') + '<th>' + sum('boys') + '</th><th>' + sum('girls') + '</th><th>' + sum('total') + '</th>' + (full ? '<th>' + sum('n_classes') + '</th><th>' + sum('n_teachers') + '</th>' : '') + (money ? cells(sum('total'), 'th') : '') + '</tr></tfoot></table>';
   };
-  $('#ovQ').oninput = draw; if ($('#ovRate')) $('#ovRate').oninput = () => { lsSet('lme_rate', $('#ovRate').value); draw(); };
+  $('#ovQ').oninput = draw; if ($('#ovPer')) $('#ovPer').onchange = () => { lsSet('lme_rate_per', $('#ovPer').value); draw(); }; if ($('#ovRate')) $('#ovRate').oninput = () => { lsSet('lme_rate', $('#ovRate').value); draw(); };
   $('#ovCsv').onclick = () => {
-    const R = rate(), head = ['School', ...(full ? ['District'] : []), 'Boys', 'Girls', 'Total', ...(full ? ['Classes', 'Teachers'] : []), ...(money ? ['Grant (ZMW)'] : [])];
-    const lines = [head, ...rows().map(r => [r.sname, ...(full ? [r.sdistrict || ''] : []), r.boys, r.girls, r.total, ...(full ? [r.n_classes, r.n_teachers] : []), ...(money ? [(r.total * R).toFixed(2)] : [])])].map(a => a.map(csvCell).join(',')).join('\n');
+    const head = ['School', ...(full ? ['District'] : []), 'Boys', 'Girls', 'Total', ...(full ? ['Classes', 'Teachers'] : []), ...(money ? heads : [])];
+    const lines = [head, ...rows().map(r => [r.sname, ...(full ? [r.sdistrict || ''] : []), r.boys, r.girls, r.total, ...(full ? [r.n_classes, r.n_teachers] : []), ...(money ? parts(r.total).map(v => v.toFixed(2)) : [])])].map(a => a.map(csvCell).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines], { type: 'text/csv' })); a.download = 'schools-overview.csv'; a.click();
   };
   draw();
