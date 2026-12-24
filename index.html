@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head>
+<meta name="color-scheme" content="only light"><meta charset="utf-8">
 <script>
 (() => {
   const real = window.fetch.bind(window);
@@ -3192,10 +3193,10 @@ function landingHero(m, cta) {
   const hide = !!(m.cfg && m.cfg.hideDefault), up = (m.banners || []).map(x => x.data), slides = [...(hide && up.length ? [] : [WELCOME_PHOTO]), ...up];
   return `<section class="lhero"><div class="lslides">${slides.map((src, i) => `<i class="${i ? '' : 'on'}" style="background-image:url('${src}')"></i>`).join('')}<u></u></div>
     <div class="lshow-wrap"><article class="lshow">
-      <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>TERMLY REPORT FORM SYSTEM</span></div>
+      <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>REPORT FORM SYSTEM</span></div>
         <h1>Welcome to the Results Portal</h1><p class="tag">Where every result opens a door.</p></header>
       <div class="ls-body"><h2>Free Education, Equal Opportunity</h2>
-<p>In June 2026, President Hakainde Hichilema signed into law the right to free public education for every Zambian child.</p>
+<p>In June 2026, the Zambian Government signed into law the right to free public education for every Zambian child.</p>
 <p>No child should miss out on education because of financial difficulties. Every child deserves an equal opportunity to learn and succeed.</p>
 <h2>Why Results Matter</h2><p>Results help everyone understand progress and identify areas for improvement.</p>
 <dl><div><dt>Learners</dt><dd>Understand their performance.</dd></div><div><dt>Parents</dt><dd>Track their children’s progress.</dd></div><div><dt>Schools</dt><dd>Improve teaching and learning.</dd></div></dl>
@@ -3682,5 +3683,35 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .rv-note,.rv-key{font-size:.85rem;color:#5f6b7a;margin:0}.rv-key{margin-top:12px}
 .rv-send{justify-self:start;background:#1B6B2F;color:#fff;border:0;border-radius:6px;padding:11px 22px;font:700 1rem inherit;font-family:inherit;cursor:pointer}
 .rv article{border-top:1px solid #e3e8e2;padding:12px 0;margin-top:8px;overflow-wrap:anywhere}.rv article header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}.rv article header span{color:#C2600A}.rv article p{margin:6px 0 0;white-space:pre-line}
+</style>
+<style id="home-premium">
+:root{color-scheme:only light}
+/* text-size and zoom buttons stay off the welcome page */
+.lshow .fs-ctl{display:none!important}
+body:has(.lshow) #zoomBox{display:none!important}
+.lshow{background:#fff!important;color:#1d2a21!important;border:0!important;border-radius:20px!important}
+.ls-top{background:linear-gradient(160deg,#17522A,#0B2E16)!important;padding:30px 18px 26px!important;border-bottom:4px solid #D4A84B}
+.ls-top .ltitle small{color:#E9C46A!important;font-size:clamp(19px,5.6vw,28px)!important;letter-spacing:.08em!important;text-transform:uppercase}
+.ls-top .ltitle b{display:block;color:#fff!important;font-size:12px!important;letter-spacing:.24em!important;margin:10px 0 2px!important}
+.ls-top .ltitle span{color:#BFD8C6!important;font-size:11px!important;letter-spacing:.2em!important}
+.ls-top h1{color:#fff!important;font-size:clamp(25px,7vw,38px)!important;margin:22px 0 8px!important;text-wrap:balance}
+.ls-top h1::before{content:"";display:block;width:64px;height:2px;background:#D4A84B;margin:0 auto 18px}
+.ls-top .tag{color:#F2D58A!important;font-size:15px!important}
+.ls-body{background:#fff;padding:28px 20px!important;font-size:16px!important}
+.ls-body h2{color:#0F4A1F!important;text-align:center;font-size:22px!important;margin:36px 0 12px!important;text-wrap:balance}
+.ls-body h2:first-child{margin-top:0!important}
+.ls-body h2::after{background:#D4A84B!important;margin:10px auto 0!important}
+.ls-body p{text-align:center;color:#3c4a40;max-width:60ch;margin:0 auto 12px!important}
+.ls-body dl{display:grid!important;gap:10px;margin-top:18px!important}
+.ls-body dl>div,.ls-body dl>div:last-child{display:block!important;background:#F6F8F4!important;border:1px solid #E1E8DF!important;border-left:4px solid #D4A84B!important;border-radius:12px;padding:14px 16px!important}
+.ls-body dt{color:#0F4A1F!important;font-size:16px}
+.ls-body dd{color:#46544a;margin-top:3px!important}
+.ls-body dl:last-of-type{grid-template-columns:1fr 1fr}
+.ls-body dl:last-of-type>div{border-left-width:1px!important;border-top:4px solid #1B6B2F!important;font-size:14px;line-height:1.45;padding:14px 12px!important}
+.ls-foot{background:#0B2E16!important;color:#F2D58A!important;border-top:4px solid #D4A84B;padding:20px 24px!important;letter-spacing:.06em;text-wrap:balance}
+.lshow-wrap~.lcta{padding:12px 14px 18px!important}
+.lshow-wrap~.lcta .pub-btn{display:block;width:100%;max-width:420px;box-sizing:border-box;margin:0 auto;padding:16px!important;border-radius:14px!important;background:#E9C46A!important;border:0!important;color:#0B2E16!important;font-size:17px;text-align:center}
+@media(max-width:760px){.lhero,body.phone .lhero{border-width:0!important;box-shadow:none}.lshow-wrap{padding:8px!important}}
+@media(max-width:340px){.ls-body dl:last-of-type{grid-template-columns:1fr}}
 </style>
 </body></html>
