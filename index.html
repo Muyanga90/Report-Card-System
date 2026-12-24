@@ -787,7 +787,7 @@ const classTermOf = (cid, term, year) => S.classTerms.find(x => x.class_id === c
 function canEditSubject(sub, cls) {
   if (!S.profile) return false;
   if (can('manage_marks')) return true;
-  if (isLocked(sub.id) && !(S.assess && S.assess !== 'END')) return false;
+  if (isLocked(sub.id)) return false;
   return sub.teacher_id === S.profile.id && listed(sub.name);
 }
 function classRows(cid, map = S.results) {
@@ -2124,15 +2124,21 @@ PAGE_AFTER.overview = () => {
 /* ============ TEACHER ENTRY: LOCKS, MY MARKS, TEACHER MONITOR ============ */
 /* Submissions/unlocks and entry activity are stored in the existing audit_log table (no new tables needed). */
 const lockKey = (sid, t, y) => `${sid}|${t}|${y}`;
-const logDetail = l => { if (l.action === 'dept.config') return 'Department set-up changed'; if (l.action === 'dept.member') return 'Teacher department membership changed'; if (!/^marks\.(submit|unlock)$/.test(l.action)) return l.detail || ''; const p = String(l.detail || '').split('|'); return `${p.slice(3).join('|')} · T${p[1]} ${p[2]}`; };
+const logDetail = l => { if (l.action === 'dept.config') return 'Department set-up changed'; if (l.action === 'dept.member') return 'Teacher department membership changed'; if (!/^marks\.(submit|unlock)$/.test(l.action)) return l.detail || ''; const p = String(l.detail || '').split('|'); return `${p[3]} · T${p[1]} ${p[2]} · ${p[4] || 'END'}`; };
 function buildLocks() {
   S.locks = new Map();
   (S.activity || []).filter(a => a.action === 'marks.submit' || a.action === 'marks.unlock').sort((a, b) => String(a.at).localeCompare(String(b.at)))
-    .forEach(a => { const [sid, t, y] = String(a.detail || '').split('|'); S.locks.set(lockKey(sid, t, y), { locked: a.action === 'marks.submit', at: a.at, by: a.user_id }); });
+    .forEach(a => { const [sid, t, y, , k] = String(a.detail || '').split('|'); S.locks.set(lockKey(sid, t, y) + '|' + (k || 'END'), { locked: a.action === 'marks.submit', at: a.at, by: a.user_id }); });
 }
 async function loadLocks() { try { S.activity = await DB.select('audit_log', { school_id: S.school.id, action: { in: ['marks.submit', 'marks.unlock'] } }); } catch { S.activity = S.activity || []; } buildLocks(); }
 async function loadActivity() { try { S.activity = await DB.select('audit_log', { school_id: S.school.id }); } catch { S.activity = S.activity || []; } buildLocks(); }
-const isLocked = (sid, t = S.ctx.term, y = S.ctx.year) => { const l = S.locks && S.locks.get(lockKey(sid, t, y)); return !!(l && l.locked); };
+/* one lock for each assessment (END, T1, T2, MID); ALL is the administrator's lock or unlock of the whole subject */
+function lockOf(sid, t, y, kind) {
+  const get = k => S.locks && S.locks.get(lockKey(sid, t, y) + '|' + k), all = get('ALL');
+  for (const k of kind === 'ANY' ? ASM.map(a => a[0]) : [kind]) { const own = get(k), l = own && all ? (String(own.at) > String(all.at) ? own : all) : own || all; if (l && l.locked) return l; }
+  return null;
+}
+const isLocked = (sid, t = S.ctx.term, y = S.ctx.year, kind = S.assess || 'END') => !!lockOf(sid, t, y, kind);
 const _al = {};
 function logEntry(sub, c) { if (!sub || !S.profile) return; const n = Date.now(); if (_al[sub.id] && n - _al[sub.id] < 60000) return; _al[sub.id] = n; DB.audit('marks.save', `${sub.name} – ${classLabel(c)} · T${S.ctx.term} ${S.ctx.year}`); }
 const ago = at => { if (!at) return 'Never'; const m = (Date.now() - new Date(at)) / 6e4; return m < 2 ? 'Just now' : m < 60 ? Math.round(m) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
@@ -2148,16 +2154,16 @@ PAGE_FN.mymarks = async () => {
   const sel = mine.find(s => s.id === lsGet('lme_mysub', null)) || mine.find(s => s.class_id === S.ctx.classId) || mine[0]; S._mySel = sel;
   if (S.ctx.classId !== sel.class_id) { S.ctx.classId = sel.class_id; saveCtx(); await loadResults(); }
   const c = curClass(), sc = scaleArr(), asm = !!(S.assess && S.assess !== 'END'), asmLabel = (ASM.find(a => a[0] === S.assess) || [])[1] || ''; if (asm) await loadAsm(c, S.assess);
-  const locked = !asm && isLocked(sel.id) && !isAdmin(), rows = computedClass(c.id), idx = subjectsOf(c.id).indexOf(sel);
+  const locked = isLocked(sel.id) && !isAdmin(), rows = computedClass(c.id), idx = subjectsOf(c.id).indexOf(sel);
   const getM = r => { if (!asm) return r.marks[idx]; const e = S.asm.get(r.id + '|' + sel.id); return e ? (e.absent ? 'AB' : Number(e.mark)) : null; };
   const filled = rows.filter(r => getM(r) !== null).length;
-  const lk = S.locks.get(lockKey(sel.id, S.ctx.term, S.ctx.year));
+  const lk = lockOf(sel.id, S.ctx.term, S.ctx.year, S.assess || 'END');
   const opts = mine.map(s => [s.id, `${classLabel(S.classes.find(x => x.id === s.class_id))} — ${s.name}`]);
   const body = rows.map(r => { const m = getM(r), g = m === 'AB' || m === null ? null : gradeOf(m, sc);
     return `<div class="lc" data-id="${r.id}"><div class="lc-top"><div class="lc-name"><b>${esc(r.surname)}</b> ${esc(r.forenames)}<span class="lc-sn">No. ${r.sn ?? ''}</span></div>${r.sex ? `<span class="lc-sex ${/^f/i.test(r.sex) ? 'f' : ''}">${esc(r.sex)}</span>` : ''}</div><div class="lc-bot"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3" placeholder="Mark (0–100 or AB)" aria-label="Mark for ${esc(r.surname)} ${esc(r.forenames)}"><span class="lc-gr" data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</span></div></div>`; }).join('');
   return head + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
-  ${asm ? '' : `<span class="pill ${locked ? 'ok' : 'warn'}">${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span>`}<span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
-  ${asm ? '<span class="muted">Saves automatically. No submission needed for this assessment.</span>' : locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : '<button class="btn gold" id="mySubmit">Submit marks to administrator</button>'}<span id="saveState" class="muted"></span></div>
+  <span class="pill ${locked ? 'ok' : 'warn'}">${esc(asm ? asmLabel : 'End of term')}: ${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span><span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
+  ${locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : `<button class="btn gold" id="mySubmit">Submit ${esc(asm ? asmLabel : 'End of term')} marks to administrator</button>`}<span id="saveState" class="muted"></span></div>
   <p class="muted" style="margin:4px 0 10px">Type each learner's mark in the box under their name (0–100, or AB if absent). ${esc(sel.name)} · ${esc(classLabel(c))}</p>
   <div class="lc-search noprint"><input id="lcQ" type="search" placeholder="Search learner name…" autocomplete="off" aria-label="Search learner name"><span class="muted" id="lcCnt"></span></div>
   <div class="lcs" id="lcList">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>` + claimCard();
@@ -2177,9 +2183,14 @@ PAGE_AFTER.mymarks = el => {
     if (!n && cards.length) lst.insertAdjacentHTML('beforeend', '<div class="lc-none">No learner found for "' + esc(q.value.trim()) + '".</div>');
   };
   const sb2 = $('#mySubmit', el); if (sb2) sb2.onclick = async () => {
-    const missing = learnersOf(c.id).filter(l => { const r = S.results.get(l.id + '|' + sel.id); return !r || (!r.absent && (r.mark === null || r.mark === undefined)); }).length;
-    if (await confirmBox(`${missing ? missing + ' learner(s) still have no mark. ' : ''}Submit ${sel.name} for ${classLabel(c)}, Term ${S.ctx.term} ${S.ctx.year}? Marks will be locked until your administrator unlocks them.`, 'Submit marks'))
-      guard(async () => { await DB.audit('marks.submit', `${sel.id}|${S.ctx.term}|${S.ctx.year}|${sel.name} – ${classLabel(c)}`); toast('Marks submitted'); route(); });
+    const kind = S.assess || 'END', label = (ASM.find(a => a[0] === kind) || [])[1];
+    const missing = learnersOf(c.id).filter(l => { const r = (kind === 'END' ? S.results : S.asm).get(l.id + '|' + sel.id); return !r || (!r.absent && (r.mark === null || r.mark === undefined)); }).length;
+    if (await confirmBox(`${missing ? missing + ' learner(s) still have no mark. ' : ''}Submit ${label} marks of ${sel.name} for ${classLabel(c)}, Term ${S.ctx.term} ${S.ctx.year}? Marks will be locked until your administrator unlocks them.`, 'Submit marks'))
+      guard(async () => {
+        await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'marks.submit', detail: `${sel.id}|${S.ctx.term}|${S.ctx.year}|${sel.name} – ${classLabel(c)}|${kind}`, at: new Date().toISOString() });
+        await loadLocks();
+        if (!isLocked(sel.id, S.ctx.term, S.ctx.year, kind)) return toast('Submitted, but the lock could not be read back. Ask the administrator to run the lock SQL.', true);
+        toast(label + ' marks submitted and locked'); route(); });
   };
 };
 
@@ -2188,7 +2199,7 @@ function assignments() {
   const out = [];
   S.classes.forEach(c => { const ls = learnersOf(c.id); subjectsOf(c.id).forEach(s => {
     const done = ls.filter(l => { const r = (S.allResults || new Map()).get(l.id + '|' + s.id); return r && (r.absent || (r.mark !== null && r.mark !== undefined)); }).length;
-    const lk = (S.locks || new Map()).get(lockKey(s.id, S.ctx.term, S.ctx.year)), locked = !!(lk && lk.locked);
+    const lk = lockOf(s.id, S.ctx.term, S.ctx.year, 'ANY'), locked = !!lk;
     const status = !s.teacher_id ? 'NO TEACHER' : !ls.length ? 'NO LEARNERS' : locked ? 'SUBMITTED' : done === 0 ? 'NOT STARTED' : done < ls.length ? 'IN PROGRESS' : 'COMPLETE';
     out.push({ s, c, total: ls.length, done, locked, status, at: locked ? lk.at : null }); }); });
   return out.sort((a, b) => staffName(a.s.teacher_id).localeCompare(staffName(b.s.teacher_id)) || a.c.form - b.c.form);
@@ -2209,7 +2220,7 @@ PAGE_FN.monitor = async () => {
   <div class="card"><h2>Recent teacher activity</h2><div class="tw"><table class="zebra"><thead><tr><th>WHEN</th><th>USER</th><th>ACTION</th><th>DETAIL</th></tr></thead><tbody>${recent.map(l => `<tr><td>${new Date(l.at).toLocaleString('en-GB')}</td><td>${esc(staffName(l.user_id))}</td><td>${esc(l.action)}</td><td>${esc(logDetail(l))}</td></tr>`).join('') || '<tr><td colspan="4" class="muted center">No activity yet.</td></tr>'}</tbody></table></div></div>`;
 };
 PAGE_AFTER.monitor = el => { liveMonitorOpen();
-  const set = (sid, act, msg) => guard(async () => { const s = S.subjects.find(x => x.id === sid), c = S.classes.find(x => x.id === s.class_id); await DB.audit(act, `${sid}|${S.ctx.term}|${S.ctx.year}|${s.name} – ${classLabel(c)}`); await loadActivity(); toast(msg); route(); });
+  const set = (sid, act, msg) => guard(async () => { const s = S.subjects.find(x => x.id === sid), c = S.classes.find(x => x.id === s.class_id); await DB.audit(act, `${sid}|${S.ctx.term}|${S.ctx.year}|${s.name} – ${classLabel(c)}|ALL`); await loadActivity(); toast(msg); route(); });
   el.addEventListener('click', async e => { const u = e.target.closest('[data-unlock]'), l = e.target.closest('[data-lock]');
     if (u && await confirmBox('Unlock this subject so the teacher can change marks again?', 'Unlock')) set(u.dataset.unlock, 'marks.unlock', 'Unlocked');
     if (l && await confirmBox('Lock this subject? The teacher will not be able to change marks.', 'Lock')) set(l.dataset.lock, 'marks.submit', 'Locked'); });
