@@ -3138,29 +3138,65 @@ const MI = {
   swap: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
   lock: '<rect x="4" y="10.5" width="16" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3M12 15v2"/>'
 };
+/* ============ REVIEWS: like / dislike, rating out of 10, comment ============ */
+const RV_BANDS = [[9, 'Professional'], [7, 'Good'], [5, 'Standard'], [3, 'Below standard'], [0, 'Poor']];
+const rvBand = n => RV_BANDS.find(b => Math.round(n) >= b[0])[1];
+function reviewsHTML() {
+  return `<section class="rv" id="rvBox"><h2>Reviews</h2><p>Do you like this system? Tell us what you think and rate it out of 10.</p>
+  <div class="rv-score" id="rvScore">Loading reviews&hellip;</div>
+  <form id="rvForm"><div class="rv-pick"><label><input type="radio" name="liked" value="1" required> I like it</label><label><input type="radio" name="liked" value="0"> I don't like it</label></div>
+    <label>Rating out of 10<select name="rating" required><option value="">Choose a rating</option>${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}">${n} - ${rvBand(n)}</option>`).join('')}</select></label>
+    <label>Your name (optional)<input name="name" maxlength="40"></label>
+    <label>Your opinion<textarea name="comment" maxlength="500" rows="3" required></textarea></label>
+    <p class="rv-note">Everyone can read your review, so do not include a learner's name or access code.</p>
+    <button class="rv-send">Send review</button></form>
+  <p class="rv-key">9&ndash;10 Professional, 7&ndash;8 Good, 5&ndash;6 Standard, 3&ndash;4 Below standard, 1&ndash;2 Poor</p>
+  <div id="rvList"></div></section>`;
+}
+async function rvRows() {
+  if (!LIVE) return lsGet('rv_demo', []);
+  const { data, error } = await sb.from('reviews').select('*').order('created_at', { ascending: false }).limit(1000);
+  if (error) throw error; return data;
+}
+async function rvLoad() {
+  const score = $('#rvScore'), list = $('#rvList'); if (!score) return;
+  try {
+    const r = await rvRows(), avg = r.reduce((a, x) => a + x.rating, 0) / (r.length || 1), likes = r.filter(x => x.liked).length;
+    score.innerHTML = r.length ? `<b>${avg.toFixed(1)}<small>/10</small></b><span><strong>${rvBand(avg)}</strong><br>${r.length} review${r.length > 1 ? 's' : ''}: ${likes} like it, ${r.length - likes} don't</span>` : 'No reviews yet. Be the first.';
+    list.innerHTML = r.slice(0, 20).map(x => `<article><header><b>${esc(x.name || 'Anonymous')}</b><span>${x.liked ? 'Likes it' : "Doesn't like it"}, ${x.rating}/10 ${rvBand(x.rating)}</span></header><p>${esc(x.comment)}</p>${isSuper() ? `<button type="button" data-rvdel="${esc(x.id)}">Delete</button>` : ''}</article>`).join('');
+  } catch { score.textContent = 'Reviews are not available right now.'; list.innerHTML = ''; }
+}
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'rvForm') return; e.preventDefault();
+  const f = e.target, btn = f.querySelector('button'), d = new FormData(f);
+  const row = { name: d.get('name').trim(), liked: d.get('liked') === '1', rating: +d.get('rating'), comment: d.get('comment').trim() };
+  if (!row.comment) return toast('Please write your opinion', true);
+  btn.disabled = true;
+  try {
+    if (LIVE) { const { error } = await sb.from('reviews').insert(row); if (error) throw error; }
+    else lsSet('rv_demo', [{ ...row, id: String(Date.now()) }, ...lsGet('rv_demo', [])]);
+    f.reset(); toast('Thank you for your review'); await rvLoad();
+  } catch { toast('Your review was not sent. Please try again.', true); }
+  btn.disabled = false;
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-rvdel]'); if (!b || !confirm('Delete this review?')) return;
+  if (LIVE) { const { data, error } = await sb.from('reviews').delete().eq('id', b.dataset.rvdel).select(); if (error || !data.length) return toast('Could not delete the review', true); }
+  else lsSet('rv_demo', lsGet('rv_demo', []).filter(x => x.id !== b.dataset.rvdel));
+  rvLoad();
+});
+new MutationObserver(() => { const box = $('#rvBox'); if (box && !box.dataset.on) { box.dataset.on = 1; rvLoad(); } }).observe(document.getElementById('root'), { childList: true, subtree: true });
 const PUB_CTA = `<div class="pub-cta" style="padding:0"><div class="row"><button class="pub-btn" data-mode="desktop">Enter desktop mode &rarr;</button><button class="pub-btn alt" data-mode="phone">Enter phone mode &rarr;</button></div><p class="pub-note">Both open the main menu. You can switch between the two modes at any time.</p></div>`;
 const APP_CTA = `<div class="pub-cta" style="padding:0"><div class="row"><a class="pub-btn" href="#/panel">Open Control Panel &rarr;</a></div></div>`;
 function landingHero(m, cta) {
   const hide = !!(m.cfg && m.cfg.hideDefault), up = (m.banners || []).map(x => x.data), slides = [...(hide && up.length ? [] : [WELCOME_PHOTO]), ...up];
   return `<section class="lhero"><div class="lslides">${slides.map((src, i) => `<i class="${i ? '' : 'on'}" style="background-image:url('${src}')"></i>`).join('')}<u></u></div>
-    <div class="lsheet-wrap"><article class="lsheet">
+    <div class="lshow-wrap"><article class="lshow">
       <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>TERMLY REPORT FORM SYSTEM</span></div>
-        <h1>WELCOME TO THE RESULTS PORTAL</h1><p class="tag">Where every result opens a door.</p></header>
-      <div class="ls-body"><div>
-        <h2>Free education is not just free. It is freedom.</h2>
-        <p>In June 2026, President Hakainde Hichilema signed a law making free public education the right of every child in Zambia, regardless of background.</p>
-        <p>Education is the backbone of economic growth. When a country educates its people, it builds teachers, doctors, engineers, farmers, and leaders. It reduces poverty and creates jobs.</p>
-        <p>It gives every child, whether rich or poor, the chance to learn, to dream, and to become somebody in life. When education is free, no child is left behind because of money. A child from Chelston, from Kanyama, from a small village, all stand on the same starting line.</p>
-        <p class="ls-close">That is true equality. That is true development. A country that educates its children for free is building its future for free.</p>
-      </div><div>
-        <h2>Why results matter</h2>
-        <p>Results turn effort into evidence. They show what has been learned, where support is needed, and how far every learner can go.</p>
-        <h2>Why issuing results matters</h2>
-        <ul><li><b>Learners:</b> know where they stand and what to improve next.</li><li><b>Parents:</b> see real progress and become partners in learning.</li><li><b>The school:</b> plans teaching, support and improvement.</li><li><b>The nation:</b> builds skills, guides planning and grows development.</li></ul>
-        <h2>Why accessing results online matters</h2>
-        <ul><li><b>Fast:</b> Parents get results immediately, without travelling or waiting in queues.</li><li><b>Anywhere:</b> A parent in Lusaka or in a village can check results on a phone.</li><li><b>Safe:</b> Results cannot be lost, torn, or delayed. They are stored securely.</li><li><b>Equal:</b> Every parent gets the same information at the same time.</li><li><b>Action:</b> Parents and teachers can act early to help the learner improve.</li></ul>
-      </div></div>
-      <footer class="ls-foot">RESULTS TODAY. A STRONGER NATION TOMORROW.</footer></article></div>
+        <h1>Welcome to the Results Portal</h1><p class="tag">Where every result opens a door.</p></header>
+      <div class="ls-stage"><section class="ls-slide on" data-s="13"><h2>Free education is not just free. It is freedom.</h2><p>In June 2026, President Hakainde Hichilema signed a law making free public education the right of every child in Zambia, regardless of background.</p><p>Education is the backbone of economic growth. When a country educates its people, it builds teachers, doctors, engineers, farmers, and leaders. It reduces poverty and creates jobs.</p></section><section class="ls-slide" data-s="15"><h2>Every child on the same starting line</h2><p>It gives every child, whether rich or poor, the chance to learn, to dream, and to become somebody in life. When education is free, no child is left behind because of money. A child from Chelston, from Kanyama, from a small village, all stand on the same starting line.</p><p class="ls-close">That is true equality. That is true development. A country that educates its children for free is building its future for free.</p></section><section class="ls-slide" data-s="8"><h2>Why results matter</h2><p class="ls-big">Results turn effort into evidence. They show what has been learned, where support is needed, and how far every learner can go.</p></section><section class="ls-slide" data-s="11"><h2>Why issuing results matters</h2><dl><div><dt>Learners</dt><dd>Know where they stand and what to improve next.</dd></div><div><dt>Parents</dt><dd>See real progress and become partners in learning.</dd></div><div><dt>The school</dt><dd>Plans teaching, support and improvement.</dd></div><div><dt>The nation</dt><dd>Builds skills, guides planning and grows development.</dd></div></dl></section><section class="ls-slide" data-s="15"><h2>Why accessing results online matters</h2><dl><div><dt>Fast</dt><dd>Parents get results immediately, without travelling or waiting in queues.</dd></div><div><dt>Anywhere</dt><dd>A parent in Lusaka or in a village can check results on a phone.</dd></div><div><dt>Safe</dt><dd>Results cannot be lost, torn, or delayed. They are stored securely.</dd></div><div><dt>Equal</dt><dd>Every parent gets the same information at the same time.</dd></div><div><dt>Action</dt><dd>Parents and teachers can act early to help the learner improve.</dd></div></dl></section></div>
+      <nav class="ls-nav"><button type="button" aria-label="Show part 1" class=on><i></i></button><button type="button" aria-label="Show part 2"><i></i></button><button type="button" aria-label="Show part 3"><i></i></button><button type="button" aria-label="Show part 4"><i></i></button><button type="button" aria-label="Show part 5"><i></i></button></nav>
+      <footer class="ls-foot">Results today. A stronger nation tomorrow.</footer></article></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
 async function renderPublic(key) {
@@ -3175,7 +3211,7 @@ async function renderPublic(key) {
     <div class="pub-cta" style="padding-top:6px"><a class="pub-link" href="#/">&larr; Back to welcome page</a></div><div class="pub-foot">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div>`);
   const m = await getMedia();
   pubShell(`<div class="landing">${landingHero(m, PUB_CTA)}
-    ${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
+    ${reviewsHTML()}${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
   startQuotes(); startSlides();
 }
 DB.requestTransfer = async d => {
@@ -3251,7 +3287,7 @@ function startSlides() {
   window._st = setInterval(() => { if (!$('.lslides')) return clearInterval(window._st); go((i + 1) % sl.length); }, 6500);
   $$('.ldots b').forEach((d, k) => d.onclick = () => { go(k); });
 }
-PAGE_FN.home = async () => landingHero(await getMedia(), role() === 'teacher' ? APP_CTA.replace('#/panel', '#/mymarks').replace('Open Control Panel', 'Enter My Marks') : APP_CTA);
+PAGE_FN.home = async () => landingHero(await getMedia(), role() === 'teacher' ? APP_CTA.replace('#/panel', '#/mymarks').replace('Open Control Panel', 'Enter My Marks') : APP_CTA) + reviewsHTML();
 PAGE_AFTER.home = () => startSlides();
 function startQuotes() {
   clearInterval(window._qt); let i = 0;
@@ -3610,38 +3646,63 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
   document.addEventListener('DOMContentLoaded',tag);
 })();
 </script>
-<style id="one-page-home">
-.lsheet-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:12px}
-.lsheet{--fs:15px;font-size:var(--fs);width:min(1100px,100%);background:#fff;color:#111;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5)}
-.ls-top{background:linear-gradient(135deg,#1B6B2F,#0F4A1F);text-align:center;padding:.8em 76px .7em;border-bottom:5px solid #F7861E}
+<style id="home-show">
+.lshow-wrap{flex:1 0 auto;display:flex;align-items:center;justify-content:center;padding:14px}
+.lshow{width:min(940px,100%);background:#fff;color:#1c241d;border-radius:6px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.5);border-top:6px solid #F7861E}
+.ls-top{background:#0F4A1F;text-align:center;padding:clamp(10px,2.2vh,22px) 16px}
 .ls-top .ltitle{text-shadow:none}
-.ls-top .ltitle small{font:700 1em/1.3 Georgia,serif;letter-spacing:.12em;color:#FFB25C}
-.ls-top .ltitle b{font-size:.82em;margin:0;letter-spacing:.14em}
-.ls-top .ltitle span{display:block;font-size:.7em;letter-spacing:.1em}
-.ls-top h1{font:700 1.75em/1.2 Georgia,"Times New Roman",serif;color:#fff;margin:.35em 0 .1em}
-.ls-top .tag{color:#FFB25C;font-style:italic;margin:0}
-.ls-body{display:grid;grid-template-columns:1fr 1fr;gap:0 2em;padding:.9em 1.6em}
-.ls-body h2{font:700 1.12em/1.25 Georgia,"Times New Roman",serif;color:#1B6B2F;margin:.6em 0 .3em;border-left:4px solid #F7861E;padding-left:.45em}
-.ls-body>div>h2:first-child{margin-top:0}
-.ls-body p{margin:0 0 .5em;line-height:1.45}
-.ls-body ul{margin:0;padding-left:1.1em;line-height:1.4}
-.ls-body li::marker{color:#F7861E}.ls-body li b{color:#1B6B2F}
-.ls-body .ls-close{font-weight:700;color:#B11F29}
-.ls-foot{background:#111;color:#FFB25C;text-align:center;font-weight:800;letter-spacing:.04em;padding:.65em 10px;border-top:3px solid #B11F29}
-.lsheet-wrap~.lcta{padding:0 10px 12px}.lsheet-wrap~.lcta .ldots{margin-bottom:8px}
-@media(max-width:760px){.lsheet-wrap{padding:6px}.ls-body{grid-template-columns:1fr;padding:.7em .8em}.ls-body>div+div{margin-top:.6em}.ls-top{padding:.6em 8px}.lsheet-wrap~.lcta .pub-note{display:none}.lsheet-wrap~.lcta{padding-right:138px}.lsheet-wrap~.lcta .pub-btn{padding:8px 12px;font-size:13px}}
-body.phone .ls-body{grid-template-columns:1fr}body.phone .ls-body>div+div{margin-top:.6em}
+.ls-top .ltitle small{font:700 14px/1.4 Georgia,serif;letter-spacing:.14em;color:#FFB25C}
+.ls-top .ltitle b{font-size:11px;margin:0;letter-spacing:.14em}
+.ls-top .ltitle span{display:block;font-size:10px;letter-spacing:.12em;color:#cfe3d3}
+.ls-top h1{font:700 clamp(20px,3.6vh,32px)/1.2 Georgia,"Times New Roman",serif;color:#fff;margin:clamp(6px,1.4vh,14px) 0 2px}
+.ls-top .tag{color:#FFB25C;font-style:italic;margin:0;font-size:14px}
+.ls-stage{display:grid;overflow:hidden}
+.ls-slide{grid-area:1/1;align-self:center;padding:clamp(14px,3.5vh,36px) clamp(18px,5vw,56px);transform:translateX(-101%);visibility:hidden}
+.ls-slide.on{transform:none;visibility:visible;transition:transform .9s cubic-bezier(.65,0,.25,1)}
+.ls-slide.out{transform:translateX(101%);visibility:visible;transition:transform .9s cubic-bezier(.65,0,.25,1)}
+.ls-slide h2{font:700 clamp(19px,3.4vh,29px)/1.25 Georgia,"Times New Roman",serif;color:#0F4A1F;margin:0 0 .7em}
+.ls-slide h2::after{content:"";display:block;width:56px;height:3px;background:#F7861E;margin-top:.4em}
+.ls-slide p{font-size:clamp(14px,2.5vh,18px);line-height:1.6;margin:0 0 .8em;max-width:68ch}
+.ls-slide p.ls-big{font:clamp(18px,3.4vh,26px)/1.55 Georgia,"Times New Roman",serif}
+.ls-slide .ls-close{font-weight:700;color:#B11F29;margin:0}
+.ls-slide dl{margin:0;font-size:clamp(13.5px,2.3vh,17px);line-height:1.4}
+.ls-slide dl>div{display:grid;grid-template-columns:8em 1fr;gap:12px;padding:clamp(5px,1.1vh,11px) 0;border-bottom:1px solid #e3e8e2}
+.ls-slide dl>div:last-child{border:0}.ls-slide dt{font-weight:700;color:#1B6B2F}.ls-slide dd{margin:0}
+.ls-nav{display:flex;gap:6px;padding:0 clamp(18px,5vw,56px) 8px}
+.ls-nav button{flex:1;border:0;background:none;padding:8px 0;cursor:pointer}
+.ls-nav i{display:block;height:4px;background:linear-gradient(#F7861E,#F7861E) 0 0/var(--p,0%) 100% no-repeat #dfe5de}
+.ls-foot{background:#111;color:#FFB25C;text-align:center;font:700 15px/1.4 Georgia,serif;padding:11px}
+.lshow-wrap~.lcta{padding:0 10px 14px}.lshow-wrap~.lcta .ldots{margin-bottom:8px}
+@media(max-width:760px){.lshow-wrap{padding:6px}.lshow-wrap~.lcta{padding-right:138px}.lshow-wrap~.lcta .pub-note{display:none}.ls-slide dl>div{grid-template-columns:6em 1fr;gap:8px;padding:5px 0}.ls-slide p,.ls-slide dl{font-size:13.5px;line-height:1.4}.ls-slide p.ls-big{font-size:18px}.ls-slide h2{font-size:19px}.ls-slide{padding:12px 16px}.ls-top{padding:9px 10px}}
+@media(prefers-reduced-motion:reduce){.ls-slide,.ls-slide.on,.ls-slide.out{transform:none;transition:opacity .4s}.ls-slide{opacity:0}.ls-slide.on{opacity:1}.ls-slide.out{opacity:0}}
 </style>
 <script>
-/* keep the welcome content on one screen: shrink the text until it fits */
-(() => { let t;
-  const fit = () => { const el = document.querySelector('.lsheet'); if (!el) return; const hero = el.closest('.lhero');
-    const room = innerHeight - (hero.closest('.page') ? 130 : 0); let f = 16; el.style.setProperty('--fs', f + 'px');
-    hero.style.minHeight = room + 'px';
-    while (hero.scrollHeight > room + 1 && f > 10.5) { f -= .25; el.style.setProperty('--fs', f + 'px'); } };
-  const later = () => { clearTimeout(t); t = setTimeout(fit, 60); };
-  addEventListener('resize', later);
-  new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); later();
+/* welcome slides: each stays for its own data-s seconds, then slides out to the right; press and hold to pause */
+(() => { let last = performance.now(), hold = false;
+  const show = (box, n) => { const all = box.querySelectorAll('.ls-slide'), dots = box.querySelectorAll('.ls-nav button'), was = box._i || 0; n = (n + all.length) % all.length; box._t = 0;
+    if (n === was) return;
+    all.forEach((el, i) => { el.classList.toggle('on', i === n); el.classList.toggle('out', i === was); });
+    dots.forEach((d, i) => { d.classList.toggle('on', i === n); d.firstChild.style.setProperty('--p', i < n ? '100%' : '0%'); }); box._i = n; };
+  const step = now => { const dt = Math.min(now - last, 100); last = now; const box = document.querySelector('.lshow');
+    if (box && !hold && !document.body.classList.contains('editwords')) { const i = box._i || 0, secs = +box.querySelectorAll('.ls-slide')[i].dataset.s; box._t = (box._t || 0) + dt;
+      box.querySelectorAll('.ls-nav i')[i].style.setProperty('--p', Math.min(100, box._t / secs / 10) + '%');
+      if (box._t >= secs * 1000) show(box, i + 1); }
+    requestAnimationFrame(step); };
+  addEventListener('pointerdown', e => { if (e.target.closest('.ls-stage')) hold = true; });
+  ['pointerup', 'pointercancel'].forEach(n => addEventListener(n, () => hold = false));
+  addEventListener('click', e => { const b = e.target.closest('.ls-nav button'); if (b) show(b.closest('.lshow'), [...b.parentNode.children].indexOf(b)); });
+  requestAnimationFrame(step);
 })();
 </script>
+<style id="reviews-css">
+.rv{width:min(940px,calc(100% - 24px));margin:28px auto 0;box-sizing:border-box;background:#fff;color:#1c241d;border-top:6px solid #F7861E;border-radius:6px;padding:22px clamp(16px,4vw,44px)}
+.rv h2{font:700 1.6rem Georgia,serif;color:#0F4A1F;margin:0 0 4px}
+.rv-score{display:flex;gap:16px;align-items:center;margin:14px 0}.rv-score b{font:700 2.6rem Georgia,serif;color:#0F4A1F}.rv-score small{font-size:1.1rem}.rv-score strong{color:#C2600A;font-size:1.1rem}
+.rv form{display:grid;gap:12px}.rv form>label{display:grid;gap:4px;font-weight:700}
+.rv input:not([type=radio]),.rv select,.rv textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b9c8ba;border-radius:6px;background:#fff;color:#1c241d}
+.rv-pick{display:flex;gap:10px;flex-wrap:wrap}.rv-pick label{border:1px solid #b9c8ba;border-radius:6px;padding:10px 14px;cursor:pointer}
+.rv-note,.rv-key{font-size:.85rem;color:#5f6b7a;margin:0}.rv-key{margin-top:12px}
+.rv-send{justify-self:start;background:#1B6B2F;color:#fff;border:0;border-radius:6px;padding:11px 22px;font:700 1rem inherit;font-family:inherit;cursor:pointer}
+.rv article{border-top:1px solid #e3e8e2;padding:12px 0;margin-top:8px;overflow-wrap:anywhere}.rv article header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}.rv article header span{color:#C2600A}.rv article p{margin:6px 0 0;white-space:pre-line}
+</style>
 </body></html>
