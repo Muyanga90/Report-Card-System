@@ -2215,14 +2215,14 @@ PAGE_FN.monitor = async () => {
   <div class="card"><h2>Teachers</h2><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th class="n">SUBJECTS</th><th class="n">MARKS ENTERED</th><th class="n">PROGRESS</th><th class="n">SUBMITTED</th><th>LAST ACTIVE</th><th>FLAG</th></tr></thead><tbody>
   ${byT.map(t => `<tr><td><b>${esc(t.p.full_name || t.p.email)}</b></td><td class="n">${t.n}</td><td class="n">${t.done} / ${t.tot}</td><td class="n">${t.tot ? pct(t.done / t.tot * 100) : '–'}</td><td class="n">${t.sub} / ${t.n}</td><td>${esc(ago(t.at))}</td><td>${!t.n ? '<span class="pill mute">NO SUBJECTS</span>' : stale(t) ? '<span class="pill bad">INACTIVE</span>' : t.sub === t.n ? '<span class="pill ok">DONE</span>' : '<span class="pill warn">IN PROGRESS</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No active teachers.</td></tr>'}</tbody></table></div></div>
   <div class="card"><h2>Every class-subject</h2><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>CLASS</th><th>SUBJECT</th><th class="n">ENTERED</th><th>STATUS</th><th>LAST ACTIVE</th><th></th></tr></thead><tbody>
-  ${A.map(x => `<tr><td>${esc(staffName(x.s.teacher_id)) || '—'}</td><td>${esc(classLabel(x.c))}</td><td><b>${esc(x.s.name)}</b></td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td><td>${esc(ago(last[x.s.teacher_id]))}</td><td>${x.locked ? `<button class="btn ghost sm" data-unlock="${x.s.id}">Unlock</button>` : x.s.teacher_id ? `<button class="btn ghost sm" data-lock="${x.s.id}">Lock</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No subjects set up yet.</td></tr>'}</tbody></table></div>
+  ${A.map(x => `<tr><td>${esc(staffName(x.s.teacher_id)) || '—'}</td><td>${esc(classLabel(x.c))}</td><td><b>${esc(x.s.name)}</b></td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td><td>${esc(ago(last[x.s.teacher_id]))}</td><td>${x.locked ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${ASM.filter(a => lockOf(x.s.id, S.ctx.term, S.ctx.year, a[0])).map(a => `<button class="btn gold sm" data-unlock="${x.s.id}" data-kind="${a[0]}">🔓 Unlock ${esc(a[1])}</button>`).join('')}</div>` : x.s.teacher_id ? `<button class="btn ghost sm" data-lock="${x.s.id}">Lock</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No subjects set up yet.</td></tr>'}</tbody></table></div>
   <p class="muted" style="margin-bottom:0">Locked subjects cannot be changed by the teacher until you unlock them. Administrators can always edit.</p></div>
   <div class="card"><h2>Recent teacher activity</h2><div class="tw"><table class="zebra"><thead><tr><th>WHEN</th><th>USER</th><th>ACTION</th><th>DETAIL</th></tr></thead><tbody>${recent.map(l => `<tr><td>${new Date(l.at).toLocaleString('en-GB')}</td><td>${esc(staffName(l.user_id))}</td><td>${esc(l.action)}</td><td>${esc(logDetail(l))}</td></tr>`).join('') || '<tr><td colspan="4" class="muted center">No activity yet.</td></tr>'}</tbody></table></div></div>`;
 };
 PAGE_AFTER.monitor = el => { liveMonitorOpen();
-  const set = (sid, act, msg) => guard(async () => { const s = S.subjects.find(x => x.id === sid), c = S.classes.find(x => x.id === s.class_id); await DB.audit(act, `${sid}|${S.ctx.term}|${S.ctx.year}|${s.name} – ${classLabel(c)}|ALL`); await loadActivity(); toast(msg); route(); });
+  const set = (sid, act, msg, kind = 'ALL') => guard(async () => { const s = S.subjects.find(x => x.id === sid), c = S.classes.find(x => x.id === s.class_id); await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: act, detail: `${sid}|${S.ctx.term}|${S.ctx.year}|${s.name} – ${classLabel(c)}|${kind}`, at: new Date().toISOString() }); await loadActivity(); toast(msg); route(); });
   el.addEventListener('click', async e => { const u = e.target.closest('[data-unlock]'), l = e.target.closest('[data-lock]');
-    if (u && await confirmBox('Unlock this subject so the teacher can change marks again?', 'Unlock')) set(u.dataset.unlock, 'marks.unlock', 'Unlocked');
+    if (u && await confirmBox(`Unlock ${(ASM.find(a => a[0] === u.dataset.kind) || [, 'these'])[1]} marks so the teacher can change them again?`, 'Unlock')) set(u.dataset.unlock, 'marks.unlock', 'Unlocked', u.dataset.kind);
     if (l && await confirmBox('Lock this subject? The teacher will not be able to change marks.', 'Lock')) set(l.dataset.lock, 'marks.submit', 'Locked'); });
   $('#csvMon', el).onclick = () => { const L = [['Teacher', 'Class', 'Subject', 'Term', 'Year', 'Entered', 'Learners', 'Status']]; assignments().forEach(x => L.push([staffName(x.s.teacher_id), classLabel(x.c), x.s.name, S.ctx.term, S.ctx.year, x.done, x.total, x.status])); download(`teacher-monitor-T${S.ctx.term}-${S.ctx.year}.csv`, L.map(r => r.map(csvCell).join(',')).join('\n')); };
 };
@@ -2267,6 +2267,28 @@ async function loadDeptData() {
   S.allResults = S.allResults || new Map(); S.locks = S.locks || new Map();
 }
 async function saveDepts() { await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'dept.config', detail: JSON.stringify({ v: 1, depts: S.depts }), at: new Date().toISOString() }); }
+/* ---- reopen a single assessment that a teacher submitted by accident ---- */
+const monitorPage = PAGE_FN.monitor, monitorAfter = PAGE_AFTER.monitor;
+const lockedList = () => S.subjects.flatMap(sb => ASM.filter(([k]) => lockOf(sb.id, S.ctx.term, S.ctx.year, k)).map(([k, label]) => ({ sb, k, label, c: S.classes.find(c => c.id === sb.class_id) }))).filter(x => x.c);
+PAGE_FN.monitor = async () => {
+  const html = await monitorPage(), L = lockedList();
+  if (!can('manage_marks')) return html;
+  return `<div class="card noprint"><h2>Unlock submitted marks</h2><p class="muted">Term ${S.ctx.term}, ${S.ctx.year}. Use this if a teacher submitted by accident. The marks already entered are kept.</p>${L.map((x, n) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line,#ddd)"><span><b>${esc(x.sb.name)}</b> · ${esc(classLabel(x.c))} · ${esc(x.label)}<br><span class="muted">${esc(staffName(x.sb.teacher_id) || '')}</span></span><button class="btn gold" data-reopen="${n}">🔓 Unlock ${esc(x.label)}</button></div>`).join('') || '<p>Nothing is locked for this term.</p>'}</div>` + html;
+};
+PAGE_AFTER.monitor = el => {
+  if (monitorAfter) monitorAfter(el);
+  const L = lockedList();
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-reopen]'); if (!b || !can('manage_marks')) return;
+    const x = L[+b.dataset.reopen]; if (!x) return;
+    guard(async () => {
+      if (!await confirmBox(`Unlock ${esc(x.label)} marks for ${esc(x.sb.name)}, ${esc(classLabel(x.c))}? The teacher will be able to change them again.`, 'Unlock')) return;
+      await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'marks.unlock', detail: `${x.sb.id}|${S.ctx.term}|${S.ctx.year}|${x.sb.name} – ${classLabel(x.c)}|${x.k}`, at: new Date().toISOString() });
+      await loadActivity(); toast(x.label + ' marks unlocked'); route();
+    });
+  });
+};
+
 PAGE_FN.departments = async () => {
   await loadDeptData();
   const adm = isAdmin(), ed = adm && can('edit_subjects'), U = n => String(n || '').trim().toUpperCase();
