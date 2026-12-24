@@ -3143,19 +3143,24 @@ const APP_CTA = `<div class="pub-cta" style="padding:0"><div class="row"><a clas
 function landingHero(m, cta) {
   const hide = !!(m.cfg && m.cfg.hideDefault), up = (m.banners || []).map(x => x.data), slides = [...(hide && up.length ? [] : [WELCOME_PHOTO]), ...up];
   return `<section class="lhero"><div class="lslides">${slides.map((src, i) => `<i class="${i ? '' : 'on'}" style="background-image:url('${src}')"></i>`).join('')}<u></u></div>
-    <header class="lhead"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>TERMLY REPORT FORM SYSTEM</span></div></header>
-    <div class="lmain"><div class="pub-words lw"><h1>WELCOME TO THE RESULTS<br>PORTAL</h1><p class="tag">Where every result opens a door.</p>
-      <h4>Why results matter</h4><p>Results turn effort into evidence. They show what has been learned, where support is needed and how far every learner can go.</p>
-      <h4>Why issuing results matters</h4>
-      <p><b>Learners:</b> know where they stand and what to improve next.</p><p><b>Parents:</b> see real progress and become partners in learning.</p>
-      <p><b>The school:</b> plans teaching, support and improvement.</p><p><b>The nation:</b> builds skills, guides planning and grows development.</p>
-      <div class="slogan">RESULTS TODAY. A STRONGER NATION TOMORROW.</div></div>
-      <div class="pub-words lw lfree"><h2>Free education is not just free. It is freedom.</h2>
-        <p class="lead">The Government of Zambia made it a law that education must be free for all, regardless of background.</p>
+    <div class="lsheet-wrap"><article class="lsheet">
+      <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>TERMLY REPORT FORM SYSTEM</span></div>
+        <h1>WELCOME TO THE RESULTS PORTAL</h1><p class="tag">Where every result opens a door.</p></header>
+      <div class="ls-body"><div>
+        <h2>Free education is not just free. It is freedom.</h2>
+        <p>In June 2026, President Hakainde Hichilema signed a law making free public education the right of every child in Zambia, regardless of background.</p>
         <p>Education is the backbone of economic growth. When a country educates its people, it builds teachers, doctors, engineers, farmers, and leaders. It reduces poverty and creates jobs.</p>
-        <p>It gives every child, whether rich or poor, the chance to learn, to dream, and to become somebody in life.</p>
-        <p>When education is free, no child is left behind because of money. A child from Chelston, from Kanyama, from a small village, all stand on the same starting line.</p>
-        <p class="close">That is true equality. That is true development. A country that educates its children for free is building its future for free.</p></div></div>
+        <p>It gives every child, whether rich or poor, the chance to learn, to dream, and to become somebody in life. When education is free, no child is left behind because of money. A child from Chelston, from Kanyama, from a small village, all stand on the same starting line.</p>
+        <p class="ls-close">That is true equality. That is true development. A country that educates its children for free is building its future for free.</p>
+      </div><div>
+        <h2>Why results matter</h2>
+        <p>Results turn effort into evidence. They show what has been learned, where support is needed, and how far every learner can go.</p>
+        <h2>Why issuing results matters</h2>
+        <ul><li><b>Learners:</b> know where they stand and what to improve next.</li><li><b>Parents:</b> see real progress and become partners in learning.</li><li><b>The school:</b> plans teaching, support and improvement.</li><li><b>The nation:</b> builds skills, guides planning and grows development.</li></ul>
+        <h2>Why accessing results online matters</h2>
+        <ul><li><b>Fast:</b> Parents get results immediately, without travelling or waiting in queues.</li><li><b>Anywhere:</b> A parent in Lusaka or in a village can check results on a phone.</li><li><b>Safe:</b> Results cannot be lost, torn, or delayed. They are stored securely.</li><li><b>Equal:</b> Every parent gets the same information at the same time.</li><li><b>Action:</b> Parents and teachers can act early to help the learner improve.</li></ul>
+      </div></div>
+      <footer class="ls-foot">RESULTS TODAY. A STRONGER NATION TOMORROW.</footer></article></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
 async function renderPublic(key) {
@@ -3603,6 +3608,40 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
     var n=t.querySelectorAll('thead th').length;t.classList.toggle('fitcols',n>0&&n<=5);});}
   new MutationObserver(tag).observe(document.body,{childList:true,subtree:true});
   document.addEventListener('DOMContentLoaded',tag);
+})();
+</script>
+<style id="one-page-home">
+.lsheet-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:12px}
+.lsheet{--fs:15px;font-size:var(--fs);width:min(1100px,100%);background:#fff;color:#111;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.ls-top{background:linear-gradient(135deg,#1B6B2F,#0F4A1F);text-align:center;padding:.8em 76px .7em;border-bottom:5px solid #F7861E}
+.ls-top .ltitle{text-shadow:none}
+.ls-top .ltitle small{font:700 1em/1.3 Georgia,serif;letter-spacing:.12em;color:#FFB25C}
+.ls-top .ltitle b{font-size:.82em;margin:0;letter-spacing:.14em}
+.ls-top .ltitle span{display:block;font-size:.7em;letter-spacing:.1em}
+.ls-top h1{font:700 1.75em/1.2 Georgia,"Times New Roman",serif;color:#fff;margin:.35em 0 .1em}
+.ls-top .tag{color:#FFB25C;font-style:italic;margin:0}
+.ls-body{display:grid;grid-template-columns:1fr 1fr;gap:0 2em;padding:.9em 1.6em}
+.ls-body h2{font:700 1.12em/1.25 Georgia,"Times New Roman",serif;color:#1B6B2F;margin:.6em 0 .3em;border-left:4px solid #F7861E;padding-left:.45em}
+.ls-body>div>h2:first-child{margin-top:0}
+.ls-body p{margin:0 0 .5em;line-height:1.45}
+.ls-body ul{margin:0;padding-left:1.1em;line-height:1.4}
+.ls-body li::marker{color:#F7861E}.ls-body li b{color:#1B6B2F}
+.ls-body .ls-close{font-weight:700;color:#B11F29}
+.ls-foot{background:#111;color:#FFB25C;text-align:center;font-weight:800;letter-spacing:.04em;padding:.65em 10px;border-top:3px solid #B11F29}
+.lsheet-wrap~.lcta{padding:0 10px 12px}.lsheet-wrap~.lcta .ldots{margin-bottom:8px}
+@media(max-width:760px){.lsheet-wrap{padding:6px}.ls-body{grid-template-columns:1fr;padding:.7em .8em}.ls-body>div+div{margin-top:.6em}.ls-top{padding:.6em 8px}.lsheet-wrap~.lcta .pub-note{display:none}.lsheet-wrap~.lcta{padding-right:138px}.lsheet-wrap~.lcta .pub-btn{padding:8px 12px;font-size:13px}}
+body.phone .ls-body{grid-template-columns:1fr}body.phone .ls-body>div+div{margin-top:.6em}
+</style>
+<script>
+/* keep the welcome content on one screen: shrink the text until it fits */
+(() => { let t;
+  const fit = () => { const el = document.querySelector('.lsheet'); if (!el) return; const hero = el.closest('.lhero');
+    const room = innerHeight - (hero.closest('.page') ? 130 : 0); let f = 16; el.style.setProperty('--fs', f + 'px');
+    hero.style.minHeight = room + 'px';
+    while (hero.scrollHeight > room + 1 && f > 10.5) { f -= .25; el.style.setProperty('--fs', f + 'px'); } };
+  const later = () => { clearTimeout(t); t = setTimeout(fit, 60); };
+  addEventListener('resize', later);
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); later();
 })();
 </script>
 </body></html>
