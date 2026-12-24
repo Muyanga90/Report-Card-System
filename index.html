@@ -680,7 +680,9 @@ const S = {
 };
 const role = () => S.profile && S.profile.role;
 const isDO = () => role() === 'district_admin', isMin = () => role() === 'ministry_admin', isPO = () => role() === 'province_admin', isOver = () => isDO() || isPO() || isMin();
-const pageOK = p => isOver() ? p.k === 'overview' : ((p.r.includes('*') || p.r.includes(role())) && !(role() === 'school_admin' && PAGE_PERM[p.k] && !can(PAGE_PERM[p.k])));
+/* teachers only get the screens needed to enter their own marks */
+const TEACHER_PAGES = ['home', 'mymarks', 'analysis', 'ranking', 'schedule', 'stats', 'departments', 'scale'];
+const pageOK = p => isOver() ? p.k === 'overview' : role() === 'teacher' ? TEACHER_PAGES.includes(p.k) : ((p.r.includes('*') || p.r.includes(role())) && !(role() === 'school_admin' && PAGE_PERM[p.k] && !can(PAGE_PERM[p.k])));
 const isSuper = () => role() === 'super_admin';
 const isAdmin = () => role() === 'super_admin' || role() === 'school_admin';
 const canDL = () => isAdmin(); /* only administrators may print / download results */
@@ -1078,7 +1080,7 @@ const PAGES = [
 ];
 function renderShell() {
   const opts = isSuper() ? `<select id="schoolSel" title="Working school">${S.schools.map(s => `<option value="${s.id}" ${S.school && s.id === S.school.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '';
-  const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
+  const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).filter((p, i, a) => !p.g || (a[i + 1] && !a[i + 1].g)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
   $('#root').innerHTML = `${!LIVE ? '<div class="demo-banner">DEMO MODE &ndash; data is saved in this browser only. Add your Supabase keys in index.html to go live.</div>' : ''}
   <div id="app"><div id="top"><button id="menuBtn" aria-label="Menu">&#9776;</button><div class="brand"><i class="coa"><img src="${COA}" alt="Zambia coat of arms"></i><span>Termly Report Form System</span></div><div class="sp"></div>${opts}
   <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b>${esc(role().replace('_', ' '))}${S.school && !isSuper() ? ' &middot; ' + esc(S.school.name) : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
@@ -1143,7 +1145,7 @@ DB.count = async (t, f = {}) => {
 const optList = (arr, sel, blank) => (blank ? `<option value="">${blank}</option>` : '') + arr.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const teacherOpts = sel => optList(S.staff.filter(p => p.active).map(p => [p.id, p.full_name || p.email]), sel, '— none —');
 const pageHead = (t, sub, extra = '') => `<div class="page-h noprint"><div><h1>${t}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}</div>`;
-const needClass = () => `<div class="card"><h2>No class yet</h2><p>Create a class first in <a href="#/classes">Classes</a>, then add its subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
+const needClass = () => role() === 'teacher' ? '<div class="card"><h2>No class yet</h2><p>Ask your school administrator to set up classes and subjects.</p></div>' : `<div class="card"><h2>No class yet</h2><p>Create a class first in <a href="#/classes">Classes</a>, then add its subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
 const schoolHeader = () => `<div class="center" style="color:var(--navy);margin-bottom:8px"><b>REPUBLIC OF ZAMBIA</b><br>MINISTRY OF EDUCATION${S.school.district ? '<br>' + esc(S.school.district.toUpperCase()) + ' DISTRICT' : ''}<br><b style="font-size:1.15rem">${esc((S.school.name || '').toUpperCase())}</b></div>`;
 const resCell = r => `<span class="${r.achieved ? 'res-ok' : 'res-bad'}">${r.achieved ? RES_OK : RES_NO}</span>`;
 const bar = (label, v, cls = '') => `<div class="bar"><div class="lb" title="${esc(label)}">${esc(label)}</div><div class="tr"><div class="fl ${cls}" style="width:${Math.max(0, Math.min(100, v || 0))}%"></div></div><div class="v">${v == null ? '–' : v.toFixed(1) + '%'}</div></div>`;
@@ -2140,7 +2142,14 @@ function lockOf(sid, t, y, kind) {
 }
 const isLocked = (sid, t = S.ctx.term, y = S.ctx.year, kind = S.assess || 'END') => !!lockOf(sid, t, y, kind);
 const _al = {};
-function logEntry(sub, c) { if (!sub || !S.profile) return; const n = Date.now(); if (_al[sub.id] && n - _al[sub.id] < 60000) return; _al[sub.id] = n; DB.audit('marks.save', `${sub.name} – ${classLabel(c)} · T${S.ctx.term} ${S.ctx.year}`); }
+const _alNext = {};
+function logEntry(sub, c) {
+  if (!sub || !S.profile) return;
+  const key = sub.id + '|' + (S.assess || 'END'), detail = `${sub.name} – ${classLabel(c)} · T${S.ctx.term} ${S.ctx.year} · ${S.assess || 'END'}`;
+  const write = () => { _al[key] = Date.now(); delete _alNext[key]; DB.audit('marks.save', detail); };
+  const wait = 15000 - (Date.now() - (_al[key] || 0));
+  if (wait <= 0) write(); else if (!_alNext[key]) _alNext[key] = setTimeout(write, wait); /* so the last mark is timed too */
+}
 const ago = at => { if (!at) return 'Never'; const m = (Date.now() - new Date(at)) / 6e4; return m < 2 ? 'Just now' : m < 60 ? Math.round(m) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) return res(); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF tool. Use Print and choose "Save as PDF" instead.')); document.head.appendChild(s); }); }
 
@@ -2162,7 +2171,7 @@ PAGE_FN.mymarks = async () => {
   const body = rows.map(r => { const m = getM(r), g = m === 'AB' || m === null ? null : gradeOf(m, sc);
     return `<div class="lc" data-id="${r.id}"><div class="lc-top"><div class="lc-name"><b>${esc(r.surname)}</b> ${esc(r.forenames)}<span class="lc-sn">No. ${r.sn ?? ''}</span></div>${r.sex ? `<span class="lc-sex ${/^f/i.test(r.sex) ? 'f' : ''}">${esc(r.sex)}</span>` : ''}</div><div class="lc-bot"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3" placeholder="Mark (0–100 or AB)" aria-label="Mark for ${esc(r.surname)} ${esc(r.forenames)}"><span class="lc-gr" data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</span></div></div>`; }).join('');
   return head + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
-  <span class="pill ${locked ? 'ok' : 'warn'}">${esc(asm ? asmLabel : 'End of term')}: ${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span><span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><a class="btn ghost" href="#/results">View all subjects</a><div style="flex:1"></div>
+  <span class="pill ${locked ? 'ok' : 'warn'}">${esc(asm ? asmLabel : 'End of term')}: ${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span><span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><div style="flex:1"></div>
   ${locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : `<button class="btn gold" id="mySubmit">Submit ${esc(asm ? asmLabel : 'End of term')} marks to administrator</button>`}<span id="saveState" class="muted"></span></div>
   <p class="muted" style="margin:4px 0 10px">Type each learner's mark in the box under their name (0–100, or AB if absent). ${esc(sel.name)} · ${esc(classLabel(c))}</p>
   <div class="lc-search noprint"><input id="lcQ" type="search" placeholder="Search learner name…" autocomplete="off" aria-label="Search learner name"><span class="muted" id="lcCnt"></span></div>
@@ -2287,6 +2296,23 @@ PAGE_AFTER.monitor = el => {
       await loadActivity(); toast(x.label + ' marks unlocked'); route();
     });
   });
+};
+
+/* ---- how long each teacher spent entering marks; breaks over 10 minutes are not counted ---- */
+const monitorBase = PAGE_FN.monitor;
+const span = ms => { const t = Math.round(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60); return (h ? h + ' h ' : '') + (h || m ? m + ' min ' : '') + (t % 60) + ' s'; };
+PAGE_FN.monitor = async () => {
+  const html = await monitorBase(); let logs = [];
+  try { const q = await sb.from('audit_log').select('*').eq('school_id', S.school.id).eq('action', 'marks.save').like('detail', `%· T${S.ctx.term} ${S.ctx.year}%`).order('at', { ascending: false }).limit(1000); if (q.error) throw q.error; logs = q.data.reverse(); }
+  catch { return html + '<div class="note err">Entry times could not be read.</div>'; }
+  const groups = new Map();
+  logs.forEach(a => { const key = a.user_id + '|' + a.detail, at = new Date(a.at).getTime(), g = groups.get(key);
+    if (!g) return groups.set(key, { a, first: at, last: at, active: 0 });
+    if (at - g.last <= 600000) g.active += at - g.last; g.last = at; });
+  const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const rows = [...groups.values()].sort((x, y) => y.last - x.last).map(g => { const [name, , kind] = g.a.detail.split(' · ');
+    return `<tr><td>${esc(staffName(g.a.user_id) || '—')}</td><td>${esc(name)}</td><td>${esc((ASM.find(x => x[0] === kind) || [])[1] || 'Not recorded')}</td><td>${when(g.first)}</td><td>${when(g.last)}</td><td><b>${g.active ? span(g.active) : 'under 15 s'}</b></td></tr>`; }).join('');
+  return html + `<div class="card"><h2>Time taken to enter results</h2><p class="muted">Term ${S.ctx.term}, ${S.ctx.year}. Time spent entering marks, to within about 15 seconds. Breaks longer than 10 minutes are left out.</p><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>SUBJECT AND CLASS</th><th>ASSESSMENT</th><th>STARTED</th><th>LAST ENTRY</th><th>TIME TAKEN</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted">No entries recorded yet.</td></tr>'}</tbody></table></div></div>`;
 };
 
 PAGE_FN.departments = async () => {
@@ -3213,7 +3239,7 @@ function startSlides() {
   window._st = setInterval(() => { if (!$('.lslides')) return clearInterval(window._st); go((i + 1) % sl.length); }, 6500);
   $$('.ldots b').forEach((d, k) => d.onclick = () => { go(k); });
 }
-PAGE_FN.home = async () => landingHero(await getMedia(), APP_CTA);
+PAGE_FN.home = async () => landingHero(await getMedia(), role() === 'teacher' ? APP_CTA.replace('#/panel', '#/mymarks').replace('Open Control Panel', 'Enter My Marks') : APP_CTA);
 PAGE_AFTER.home = () => startSlides();
 function startQuotes() {
   clearInterval(window._qt); let i = 0;
