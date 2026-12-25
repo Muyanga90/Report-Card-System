@@ -3784,6 +3784,13 @@ body:has(.lshow) #zoomBox{display:none!important}
 .lshow-wrap~.lcta .pub-btn{display:block;width:100%;max-width:420px;box-sizing:border-box;margin:0 auto;padding:16px!important;border-radius:14px!important;background:#E9C46A!important;border:0!important;color:#0B2E16!important;font-size:17px;text-align:center}
 @media(max-width:760px){.lhero,body.phone .lhero{border-width:0!important;box-shadow:none}.lshow-wrap{padding:8px!important}}
 @media(max-width:340px){.ls-body dl:last-of-type{grid-template-columns:1fr}}
+/* results cards side by side, equal height */
+.ls-body dl>div{justify-content:flex-start!important;align-content:start;display:block!important;padding:14px 16px!important}
+.ls-body dl>div>dd{display:block;padding-top:6px!important}
+.ls-body dl>div>dt,.ls-body dl>div>dd{display:block;margin:0!important;padding:0;line-height:1.5}
+.ls-body dl{display:flex!important;flex-direction:row;align-items:stretch;gap:12px;text-align:left}
+.ls-body dl>div{flex:1 1 0;min-width:0;margin:0!important;display:block!important}
+@media (max-width:520px){.ls-body dl{flex-direction:column}.ls-body dl>div{flex:none}}
 </style>
 <style id="phone-fit">
 body.phone,body.phone *{box-sizing:border-box}
