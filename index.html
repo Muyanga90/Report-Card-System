@@ -671,7 +671,7 @@ const confirmBox = (msg, ok = 'Yes, continue') => new Promise(res => {
 });
 const formData = el => { const o = {}; $$('[name]', el).forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim(); }); return o; };
 async function guard(fn) { try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } }
-function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p); setTimeout(() => window.print(), 80); }
+function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p); p.querySelectorAll('.slip.a4f').forEach(x => { x.style.zoom = ''; const w = x.style.width; x.style.width = '748px'; const h = x.offsetHeight; x.style.width = w; if (h > 1065) x.style.zoom = 1065 / h; }); setTimeout(() => window.print(), 80); }
 
 /* ---------------- STATE ---------------- */
 const S = {
@@ -682,7 +682,7 @@ const S = {
 const role = () => S.profile && S.profile.role;
 const isDO = () => role() === 'district_admin', isMin = () => role() === 'ministry_admin', isPO = () => role() === 'province_admin', isOver = () => isDO() || isPO() || isMin();
 /* teachers only get the screens needed to enter their own marks */
-const TEACHER_PAGES = ['home', 'mymarks', 'analysis', 'ranking', 'schedule', 'stats', 'departments', 'scale', 'calendar'];
+const TEACHER_PAGES = ['home', 'mysubjects', 'mymarks', 'analysis', 'ranking', 'schedule', 'stats', 'departments', 'scale', 'calendar'];
 const pageOK = p => isOver() ? ['overview', 'calendar'].includes(p.k) : role() === 'teacher' ? TEACHER_PAGES.includes(p.k) : ((p.r.includes('*') || p.r.includes(role())) && !(role() === 'school_admin' && PAGE_PERM[p.k] && !can(PAGE_PERM[p.k])));
 const isSuper = () => role() === 'super_admin';
 const isAdmin = () => role() === 'super_admin' || role() === 'school_admin';
@@ -791,7 +791,7 @@ function canEditSubject(sub, cls) {
   if (!S.profile) return false;
   if (can('manage_marks')) return true;
   if (isLocked(sub.id)) return false;
-  return sub.teacher_id === S.profile.id && listed(sub.name);
+  return sub.teacher_id === S.profile.id && listed(sub.name) && apprStatus(sub) === 'approved';
 }
 function classRows(cid, map = S.results) {
   const subs = subjectsOf(cid);
@@ -923,6 +923,7 @@ async function loadSchoolData() {
     DB.select('profiles', { school_id: id })]);
   Object.assign(S, { classes, subjects, learners, scale, classTerms: ct, transfers: tr, staff });
   if (!S.classes.find(c => c.id === S.ctx.classId)) S.ctx.classId = S.classes[0] ? S.classes[0].id : null;
+  await loadApprovals();
   await loadResults();
 }
 async function loadResults() {
@@ -1056,6 +1057,7 @@ const PAGES = [
   { k: 'calendar', t: 'School Calendar', i: 'table', r: ['*'] },
   { g: 'Results' },
   { k: 'results', t: 'Results Entry', i: 'edit', r: ['super_admin', 'school_admin', 'teacher'] },
+  { k: 'mysubjects', t: 'Teaching Approval', i: 'edit', r: ['teacher', 'school_admin', 'super_admin'] },
   { k: 'mymarks', t: 'My Marks', i: 'edit', r: ['teacher'] },
   { k: 'monitor', t: 'Teacher Monitor', i: 'users', r: ['super_admin', 'school_admin'] },
   { k: 'print', t: 'Report Forms', i: 'print', r: ['*'] },
@@ -1428,7 +1430,7 @@ PAGE_FN.panel = async () => {
   const subBanner = await subBannerHTML();
   let ass = 0, pass = 0; S.classes.forEach(cl => computedClass(cl.id, S.allResults).forEach(r => { if (r.sat > 0) { ass++; if (r.achieved) pass++; } }));
   const active = S.learners.filter(l => l.status !== 'TRANSFERRED').length;
-  const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ calendar: 'Term dates and holidays 2027-2030', results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators', myschool: 'Add or delete your school' }[p.k] || ''}</span></a>`).join('');
+  const tiles = PAGES.filter(p => p.k && !['home', 'panel'].includes(p.k) && pageOK(p)).map(p => `<a class="tile" href="#/${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg><b>${p.t}</b><span>${{ mysubjects: 'Choose and approve teaching subjects', calendar: 'Term dates and holidays 2027-2030', results: 'Enter learner marks', subscription: 'Plans, mobile money and card payments', media: 'Logo and banner pictures', tracker: 'Track schools: submissions and pass rates', mymarks: 'Enter marks for my subjects', monitor: 'Teacher progress and submissions', print: 'Print report forms', analysis: 'Grades, pass rates, boys/girls', ranking: 'Positions highest to lowest', schedule: 'Full mark schedule', stats: 'Whole-school performance', classes: 'All classes in the school', staff: 'Teachers & subjects', scale: 'CBC grades 1-5', parents: 'Contacts & access codes', transfers: 'Transfer out & certificate', district: 'Results by district', admin: 'Schools, teachers, administrators', myschool: 'Add or delete your school' }[p.k] || ''}</span></a>`).join('');
   CP.D = cpCollect(); const D = CP.D, _fm = await getMedia(); CP.flag = _fm.flag || {}; const flagOn = CP.flag.on !== false, sup = isSuper();
   return pageHead('Control Panel', 'Classes, learners, staff and every tool of the system in one place.') + subBanner + `<div id="cpArea" class="cp-area">${sup ? cpFlagToolbar(flagOn) : ''}<div class="hero cp-hero" id="cpTop"><small>REPUBLIC OF ZAMBIA</small><h1>MINISTRY OF EDUCATION</h1><div style="margin-top:6px;letter-spacing:.14em">TERMLY REPORT FORM SYSTEM</div><div class="flag-slot"></div></div>
   <div class="kpis cp-kpis" id="cpKpis"><div class="kpi"><b>${S.classes.length}</b><span>Classes</span></div><div class="kpi"><b>${active}</b><span>Learners</span></div><div class="kpi"><b>${S.staff.filter(p => p.active).length}</b><span>Staff accounts</span></div>
@@ -1675,12 +1677,12 @@ function slipComments(comp, weak, n = 6) {
   };
 }
 /* ---------------- CBC COMPETENCES: assessed across all subjects ---------------- */
-const ENG = /^eng|english/i, MATH = /math/i, SCI = /^(?!.*(computer|agri|social)).*science/i, BIO = /bio/i, CIV = /civic/i, HIST = /hist/i, ARTS = /expressive|creative|^art|music/i,
-  DT = /design/i, HE = /home ?ec|food|nutrition|hospitality|fashion/i, TECH = /technology studies|^technology( |$)/i, COMP = /comput|^ict/i, COMM = /commerce/i, BUS = /business/i, AGRI = /agri/i, RE = /religio|^r\.? ?e\.?$/i, GEO = /geog/i, ANY = /./;
+const ENG = /^eng|english/i, MATH = /math/i, SCI = /^(?!.*(computer|agri|social)).*science/i, BIO = /bio/i, CIV = /civic|^c\.?v\.?e/i, HIST = /hist/i, ARTS = /expressive|creative|^art|music/i,
+  DT = /design/i, HE = /home ?ec|food|nutrition|hospitality|fashion/i, TECH = /technology studies|^technology( |$)/i, COMP = /comput|^ict/i, COMM = /commerce/i, BUS = /business/i, AGRI = /agri/i, RE = /religio|^r\.? ?e\.?$/i, GEO = /^geo/i, ANY = /./;
 const COMPETENCES = [
   ['Communication', [ENG, /zambian|nyanja|bemba|tonga|lozi|kaonde|lunda|luvale/i, /literature/i]],
   ['Collaboration', [ANY]], ['Critical Thinking', [MATH, SCI, CIV, HIST]], ['Creativity and Innovation', [ARTS, DT, HE]],
-  ['Problem Solving', [MATH, SCI, TECH]], ['Analytical Thinking', [MATH, BIO, /chem/i, /physics/i, GEO]],
+  ['Problem Solving', [MATH, SCI, TECH]], ['Analytical Thinking', [MATH, BIO, /chem/i, /^phy(?!sical)/i, GEO]],
   ['Digital Literacy', [COMP, TECH]], ['Financial Literacy', [ANY]], ['Emotional Intelligence', [RE, CIV, ARTS]],
   ['Entrepreneurship', [ANY]], /* financial literacy and entrepreneurship are taught inside every subject */
   ['Citizenship', [CIV, /social/i, HIST, RE]], ['Environmental Sustainability', [SCI, GEO, AGRI, BIO]]
@@ -1711,21 +1713,20 @@ function slipHTML(d) {
     const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
     if (m === 'AB' || (g != null && g >= 4)) weak.push(sn);
     const t = k => { const v = asm ? asm[k][i] : ''; return v === '' || v == null ? '-' : v; };
-    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td>${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(subjComment(m, scale, i)) + (g != null && g < scale.length && ownComps(sn).length ? `<br><i>You have achieved ${esc(withUse(ownComps(sn)))}.</i>` : '')}</td></tr>`;
+    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td class="${g != null && g >= scale.length ? 'bad' : ''}">${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(subjComment(m, scale, i)) }</td></tr>`;
   });
   while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
   const weakSorted = [...weak], cm = slipComments(comp, weakSorted, +form >= 10 ? subs.length : 6), ok = comp.achieved;
   const lc = learnerComps(subs, comp.marks || d.marks, scale), got = lc.filter(c => c.achieved).map(c => c.name);
-  const gotLine = `<div class="b" style="padding-top:0">${got.length ? `<b>You have achieved:</b> ${esc(withUse(got))}.` : 'Keep working: your competences will grow with practice.'}</div>`;
-  const headLine = `<div class="b" style="padding-top:0">${got.length ? `You have achieved <b>${got.length} of ${lc.length}</b> competences. Use them to make a difference at home, at school and in your community.` : 'Keep working: your competences will grow with practice.'}</div>`;
-  const compBox = `<div class="rc-box" style="min-height:0"><div class="t">Competences (assessed across all subjects)</div><div class="b">${lc.map(c => `<span style="display:inline-block;box-sizing:border-box;width:33.33%;vertical-align:top;margin:0 0 4px;padding:0 6px;border:1.5px solid transparent;${c.achieved ? '' : 'background:#FDE2E2;color:#9B1C1C;border-color:#9B1C1C;border-radius:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact'}">${c.achieved ? '✓' : '✗'} ${esc(c.name)}: <b>${c.achieved ? 'Achieved' : 'Not yet achieved'}</b></span>`).join('')}</div></div>`;
+  const missed = lc.filter(c => !c.achieved).map(c => c.name);
+  const gotLine = `<div class="b cp">${got.length ? `<b>You have achieved:</b> ${esc(withUse(got))}.` : 'Keep working: your competences will grow with practice.'}${missed.length ? ` <b class="no">✗ Not yet achieved: ${esc(missed.join(', '))}.</b>` : ''}</div>`;
+  const headLine = `<div class="b cp">${got.length ? `You have achieved <b>${got.length} of ${lc.length}</b> competences. Use them at home, at school and in your community.` : ''}</div>`;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
-  return `<div class="slip rc th-${(stamp && stamp.theme) || 'emerald'}"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
+  return `<div class="slip rc a4f th-${(stamp && stamp.theme) || 'emerald'}"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar">TERM ${term} RESULTS</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
   <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
-  ${compBox}
   <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || cm.teacher)}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.length ? esc(weakSorted.join(', ')) : ''}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
   <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || cm.head)}</div>${headLine}${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
   <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Points = total of the grades in all subjects (lower is better). Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.' : ''}</div>
@@ -2218,12 +2219,70 @@ const ago = at => { if (!at) return 'Never'; const m = (Date.now() - new Date(at
 function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) return res(); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF tool. Use Print and choose "Save as PDF" instead.')); document.head.appendChild(s); }); }
 
 /* --- My Marks: a teacher enters results for one of their own class-subjects --- */
+/* ---------------- TEACHING APPROVAL: the head of department confirms who teaches what ---------------- */
+async function loadApprovals() {
+  await loadDepts();
+  let rows = []; try { rows = await DB.select('audit_log', { school_id: S.school.id, action: 'subj.approval' }); } catch (e) { console.warn('Approvals not loaded', e); }
+  S.subjOk = {};
+  rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { try { const j = JSON.parse(x.detail); S.subjOk[j.teacher_id + '|' + j.cs_id] = { status: j.status, by: x.user_id }; } catch { } });
+}
+const headOfSchool = uid => (uid === (S.profile && S.profile.id) && isAdmin()) || (S.staff || []).some(p => p.id === uid && (p.role === 'school_admin' || p.role === 'super_admin'));
+/* head of the subject's department (not for their own subjects) or the head teacher */
+const mayApprove = (uid, sub) => headOfSchool(uid) || (uid !== sub.teacher_id && (S.depts || []).some(d => d.head === uid && (d.subjects || []).some(n => U0(n) === U0(sub.name))));
+function apprStatus(sub) {
+  const r = (S.subjOk || {})[sub.teacher_id + '|' + sub.id];
+  return r && r.status !== 'pending' && mayApprove(r.by, sub) ? r.status : 'pending';
+}
+const APPR = { approved: ['ok', 'APPROVED'], rejected: ['warn', 'NOT APPROVED'], pending: ['warn', 'WAITING FOR APPROVAL'] };
+PAGE_FN.mysubjects = async () => {
+  await loadSchoolData();
+  const me = S.profile.id, taught = S.subjects.filter(x => x.teacher_id && S.classes.some(c => c.id === x.class_id));
+  const label = x => `${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b>`;
+  const pill = x => { const [k, t] = APPR[apprStatus(x)]; return `<span class="pill ${k}">${t}</span>`; };
+  const btn = (x, v, t, cls) => `<button class="btn ${cls}" data-appr="${x.id}" data-v="${v}">${t}</button>`;
+  const mine = taught.filter(x => x.teacher_id === me), others = taught.filter(x => x.teacher_id !== me && mayApprove(me, x))
+    .sort((a, b) => (apprStatus(a) === 'pending' ? 0 : 1) - (apprStatus(b) === 'pending' ? 0 : 1));
+  const table = rows => `<div class="tw"><table class="zebra"><tbody>${rows}</tbody></table></div>`;
+  return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
+    + (isAdmin() && can('edit_subjects') ? `<div class="card noprint"><h2>School subjects</h2><p class="muted">Write every subject the school offers, one per line. Teachers choose from this list.</p><textarea id="schoolSubs" rows="12" style="width:100%">${esc(subjectList().join('\n'))}</textarea><button class="btn gold" id="saveSubs">Save subjects</button></div>` : '')
+    + (role() === 'teacher' ? claimCard() + `<div class="card"><h2>My subjects and classes</h2>${mine.length ? table(mine.map(x => `<tr><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? btn(x, 'pending', 'Ask again', 'ghost') : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`).join('')) : '<p class="muted">Choose a subject and class above.</p>'}</div>` : '')
+    + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-appr]'); if (!b) return;
+  const x = S.subjects.find(y => y.id === b.dataset.appr); if (!x) return;
+  const v = b.dataset.v, me = S.profile.id;
+  if (v === 'pending' ? x.teacher_id !== me : !mayApprove(me, x)) return toast('You cannot approve this subject', true);
+  guard(async () => {
+    await DB.insert('audit_log', { user_id: me, school_id: S.school.id, action: 'subj.approval', detail: JSON.stringify({ teacher_id: x.teacher_id, cs_id: x.id, status: v }), at: new Date().toISOString() });
+    toast(v === 'approved' ? 'Approved' : v === 'rejected' ? 'Not approved' : 'Sent for approval'); route();
+  });
+});
+/* the head teacher writes all the school's subjects in one place */
+document.addEventListener('click', e => {
+  if (!e.target.closest('#saveSubs')) return;
+  if (!isAdmin() || !can('edit_subjects')) return toast('Only the head teacher or an administrator can edit subjects', true);
+  const list = [...new Set($('#schoolSubs').value.split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
+  if (!list.length) return toast('Write at least one subject', true);
+  guard(async () => { await DB.update('schools', S.school.id, { subject_list: list }); S.school.subject_list = list; toast(`${list.length} subjects saved`); route(); });
+});
+/* approve / disapprove inside each department card, for its head and the head teacher */
+function deptApproval(d) {
+  if (!isHodOf(d) && !isAdmin()) return '';
+  const me = S.profile.id, names = (d.subjects || []).map(U0);
+  const list = S.subjects.filter(x => x.teacher_id && names.includes(U0(x.name)) && S.classes.some(c => c.id === x.class_id));
+  return `<div class="dp-sec noprint"><b>Approve teaching subjects and classes</b>${list.length ? list.map(x => { const [k, t] = APPR[apprStatus(x)];
+    return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(staffName(x.teacher_id) || 'Teacher')} · ${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span>${mayApprove(me, x)
+      ? `<span><button class="btn gold" data-appr="${x.id}" data-v="approved">Approve</button> <button class="btn danger" data-appr="${x.id}" data-v="rejected">Disapprove</button></span>` : '<span class="muted">The head teacher approves this one.</span>'}</div>`; }).join('') : '<p class="muted">No teacher has chosen a subject in this department yet.</p>'}</div>`;
+}
+
 PAGE_FN.mymarks = async () => {
   await loadLocks(); await loadDepts();
   try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = cl; S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
-  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id));
+  await loadApprovals();
+  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id) && apprStatus(s) === 'approved');
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
-  if (!mine.length) return head + `<div class="card"><h2>Choose your subject</h2><p>Select a subject below before you can enter marks.</p></div>` + claimCard();
+  if (!mine.length) return head + `<div class="card"><h2>No approved subject yet</h2><p>Choose your subject and class. You can enter marks once your head of department approves. <a href="#/mysubjects">See approval status</a></p></div>` + claimCard();
   const sel = mine.find(s => s.id === lsGet('lme_mysub', null)) || mine.find(s => s.class_id === S.ctx.classId) || mine[0]; S._mySel = sel;
   if (S.ctx.classId !== sel.class_id) { S.ctx.classId = sel.class_id; saveCtx(); await loadResults(); }
   const c = curClass(), sc = scaleArr(), asm = !!(S.assess && S.assess !== 'END'), asmLabel = (ASM.find(a => a[0] === S.assess) || [])[1] || ''; if (asm) await loadAsm(c, S.assess);
@@ -2381,6 +2440,7 @@ PAGE_FN.monitor = async () => {
 
 PAGE_FN.departments = async () => {
   await loadDeptData();
+  await loadApprovals();
   const adm = isAdmin(), ed = adm && can('edit_subjects'), U = n => String(n || '').trim().toUpperCase();
   const allSubs = [...new Set([...subjectList(), ...S.subjects.map(x => U(x.name))].filter(Boolean))].sort();
   const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
@@ -2409,6 +2469,7 @@ PAGE_FN.departments = async () => {
     <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
+    ${deptApproval(d)}
     ${hod || adm ? `<div class="dp-sec"><b>Requests to join this department</b>${!d.head && adm ? '<p class="muted" style="margin:4px 0">No head of department has been chosen yet. Choose one above so they can decide, or approve here as head teacher.</p>' : (adm && !hod && pend.length ? `<p class="muted" style="margin:4px 0">Waiting for ${esc(headP ? tn(headP) : 'the head of department')} to decide.</p>` : '')}${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span>${canDecide ? `<button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
     <div class="dp-sec"><b>Subjects in this department</b><div class="chips">${d.subjects.map(n => `<span class="chip ${adm || hod ? 'has-x' : ''}">${esc(n)}${adm || hod ? `<button data-act="edsub" data-v="${esc(n)}" aria-label="Edit ${esc(n)}">✎</button><button data-act="rmsub" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>` : ''}</span>`).join('') || '<span class="muted">No subjects yet.</span>'}</div>
     ${adm || hod ? `<div class="dp-add noprint"><select data-pick="sub">${optList(adm ? subOpts : subOpts.filter(o => !other(o[0], d.id)), '', '— choose a subject —')}</select><input data-pick="newsub" placeholder="or type a new subject" maxlength="40"><button class="btn gold sm" data-act="addsub">+ Add</button></div>` : ''}</div>
@@ -3713,6 +3774,27 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .topbar{border-bottom:3px solid #F7861E}
 .fs-ctl{display:flex;gap:6px;justify-content:center;margin:4px 0}
 .fs-ctl button{min-width:36px;min-height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.45);color:#fff;font-weight:700;cursor:pointer}
+/* report card layout: navy and gold, one A4 sheet */
+.slip.rc.a4f{max-width:748px;width:100%;margin:0 auto 18px;box-sizing:border-box;border:solid #223A66!important;border-width:2px 3px 3px!important;color:#223A66}
+.slip.rc.a4f .rc-hd{background:#223A66!important;padding:6px 8px 10px}.slip.rc.a4f .rc-hd .g{color:#F0D682!important}.slip.rc.a4f .rc-hd .sn{font-size:21px}
+.slip.rc.a4f .rc-bar{background:#C5A32B!important;color:#223A66!important}
+.slip.rc.a4f .rc-meta{gap:0 14px;padding:6px 26px 2px}.slip.rc.a4f .rc-meta .r{padding:1px 0}.slip.rc.a4f .rc-meta span,.slip.rc.a4f .rc-meta b{color:#223A66!important}
+.slip.rc.a4f .rc-meta b.nm{background:#FFFBF2!important;border-bottom:2px solid #C5A32B!important;padding:4px 8px}
+.slip.rc.a4f .rc-t{width:calc(100% - 28px);margin:0 14px;table-layout:fixed}
+.slip.rc.a4f .rc-t th{background:#2C4A73!important;border:1px solid #fff!important;padding:6px 2px}
+.slip.rc.a4f .rc-t td{border:1px solid #D5DBE5!important;color:#1d1d1d!important;height:34px;padding:2px 4px}
+.slip.rc.a4f .rc-t tbody tr:nth-child(odd){background:#fff!important}.slip.rc.a4f .rc-t tbody tr:nth-child(even){background:#F6F7F9!important}
+.slip.rc.a4f .rc-t th:nth-child(1){width:13%}.slip.rc.a4f .rc-t th:nth-child(n+2):nth-child(-n+4){width:6%}.slip.rc.a4f .rc-t th:nth-child(n+5):nth-child(-n+8){width:7.5%}.slip.rc.a4f .rc-t th.cmh{width:39%}
+.slip.rc.a4f .rc-t td.sb{width:auto;color:#223A66!important;overflow-wrap:anywhere}.slip.rc.a4f .rc-t td.bad{color:#B3261E!important;font-weight:700}.slip.rc.a4f .rc-t td.cmt{width:auto;font-size:10px}
+.slip.rc.a4f .rc-box{border:1.5px solid #223A66!important;border-radius:0!important;background:#fff!important;margin:10px 14px 0;min-height:0}
+.slip.rc.a4f .rc-box .t{background:#EEF1F7!important;color:#223A66!important;text-transform:none;padding:4px 14px}
+.slip.rc.a4f .rc-box .b{font-size:11.5px;color:#1d1d1d;padding:4px 14px;min-height:0;line-height:1.4}.slip.rc.a4f .rc-box .b.cp{font-size:10px}.slip.rc.a4f .no{color:#B3261E}
+.slip.rc.a4f .hdbox{min-height:122px;display:flex;flex-direction:column}.slip.rc.a4f .hdbox .sg{margin-top:auto}
+.slip.rc.a4f .gw,.slip.rc.a4f .nm2{color:#223A66!important}
+.slip.rc.a4f .rc-key{color:#223A66}.slip.rc.a4f .rc-ft{border-top:3px solid #223A66}
+/* plain grade column, as in the school's format */
+.slip.rc.a4f .rc-t td.gr{background:transparent!important}
+@media print{html,body{background:#fff!important}@page{size:A4;margin:6mm}.slip.rc.a4f{margin:0 auto;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
@@ -3895,6 +3977,50 @@ body.phone .page .card .lc,body.phone .page .card .tw{text-align:left}
     });
   };
 })();
+/* teacher ticks every class and subject, then sends one request for approval */
+PAGE_FN.choose = async () => {
+  await loadLocks(); await loadSchoolData();
+  const sc = deptScope(), head = pageHead('Choose My Subjects', 'Tick all the classes and subjects you teach, then send your request for approval.');
+  if (sc && !sc.length) return head + deptPickCard();
+  const me = S.profile.id, groups = new Map();
+  claimChoices('').forEach(o => { const [cls, sub] = o.t.split(' — '); (groups.get(cls) || groups.set(cls, []).get(cls)).push([o.v, sub]); });
+  const mine = S.subjects.filter(x => x.teacher_id === me && S.classes.some(c => c.id === x.class_id));
+  return head + `<div class="card noprint">${[...groups].map(([cls, l]) => `<h2>${esc(cls)}</h2><div class="chips">${l.map(([v, n]) => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" class="chk-sub" value="${esc(v)}"> ${esc(n)}</label>`).join('')}</div>`).join('') || '<p class="muted">No open subjects. Ask your administrator.</p>'}
+    ${groups.size ? '<button class="btn gold" id="sendChoices" style="width:100%;margin-top:14px">Send request for approval</button>' : ''}</div>`
+    + (mine.length ? `<div class="card"><h2>My requests</h2><div class="tw"><table class="zebra"><tbody>${mine.map(x => { const [k, t] = APPR[apprStatus(x)]; return `<tr><td>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b></td><td><span class="pill ${k}">${t}</span></td><td><button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`; }).join('')}</tbody></table></div><p><a href="#/mysubjects">Ask again or enter marks</a></p></div>` : '');
+};
+async function claimOne(v, me) {
+  let cid, name;
+  if (v.startsWith('n:')) { const q = v.split(':'); cid = q[1]; name = q.slice(2).join(':'); }
+  else { const row = S.subjects.find(x => x.id === v.slice(2)); if (!row) return false; cid = row.class_id; name = row.name; }
+  const find = () => S.subjects.find(x => x.class_id === cid && U0(x.name) === U0(name));
+  const ex = find();
+  if (ex && ex.teacher_id) return false;
+  if (!ex) {
+    const used = new Set(S.subjects.filter(x => x.class_id === cid).map(x => x.position)), pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => !used.has(n));
+    if (!pos) return false;
+    await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: pos, name, teacher_id: me }, 'class_id,position');
+  } else if (LIVE) {
+    let r = await sb.rpc('claim_subject', { p_id: ex.id });
+    if (r.error) { r = await sb.from('class_subjects').update({ teacher_id: me }).eq('id', ex.id).is('teacher_id', null).select(); if (r.error) throw r.error; if (!r.data || !r.data.length) return false; }
+  } else await DB.update('class_subjects', ex.id, { teacher_id: me });
+  S.subjects = await DB.select('class_subjects', { school_id: S.school.id });
+  const row = find(); if (!row) return false;
+  await DB.insert('audit_log', { user_id: me, school_id: S.school.id, action: 'subj.approval', detail: JSON.stringify({ teacher_id: me, cs_id: row.id, status: 'pending' }), at: new Date().toISOString() });
+  return true;
+}
+PAGE_AFTER.choose = el => {
+  const b = el.querySelector('#sendChoices'); if (!b) return;
+  b.onclick = () => guard(async () => {
+    const picked = [...el.querySelectorAll('.chk-sub:checked')].map(x => x.value), me = S.profile.id;
+    if (!picked.length) return toast('Tick the classes and subjects you teach', true);
+    if (!await confirmBox(`Have you ticked ALL the classes and subjects you teach? ${picked.length} will be sent for approval.`, 'Yes, send')) return;
+    await loadSchoolData(); let sent = 0;
+    for (const v of picked) if (await claimOne(v, me)) sent++;
+    await loadSchoolData();
+    toast(sent === picked.length ? `Request sent: ${sent} waiting for approval` : `${sent} sent. ${picked.length - sent} could not be added (already taken or class is full).`, sent !== picked.length); route();
+  });
+};
 </script>
 <style>.pick3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;text-align:left}.pick3 select{width:100%;padding-left:6px;padding-right:2px}</style>
 </body></html>
