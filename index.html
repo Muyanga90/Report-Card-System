@@ -4147,39 +4147,44 @@ const freeClasses = sub => claimChoices('').map(o => { const [cls, n] = o.t.spli
 PAGE_FN.choose = async () => {
   await loadLocks(); await loadSchoolData();
   const mine = S.subjects.filter(x => x.teacher_id === S.profile.id && !isRejected(x) && S.classes.some(c => c.id === x.class_id));
-  const subs = [...new Set([...subjectList(), ...(S.depts || []).flatMap(d => d.subjects || []).map(U0)])];
-  const block = i => `<div class="pk" style="margin-bottom:18px"><h2>Subject ${i}${i === 2 ? ' (optional)' : ''}</h2>
-    <div class="field"><label>1. Subject</label><select class="pkSub" style="width:100%"><option value="">Choose subject</option>${subs.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
-    <div class="field"><label>2. Department</label><select class="pkDept" style="width:100%" disabled><option value="">Choose department</option></select></div>
-    <label>3. Classes</label><div class="chips pkCls"><span class="muted">Choose a subject first</span></div></div>`;
-  return pageHead('Choose My Subjects', 'Choose up to two subjects, the department of each, and your classes.')
-    + `<div class="card noprint">${block(1)}${block(2)}<button class="btn gold" id="joinSend" style="width:100%">Send request to join</button></div>`
+  const subs = [...new Set([...subjectList(), ...(S.depts || []).flatMap(d => d.subjects || []), ...Object.values(S.offer || {}).flat(), ...S.subjects.map(x => x.name)].map(U0).filter(Boolean))];
+  const chips = (l, html) => `<div class="chips" style="margin-bottom:14px">${l.map(html).join('') || '<span class="muted">None added yet</span>'}</div>`;
+  const chip = (type, cls, name, v, text) => `<label class="chip cl" style="cursor:pointer"><input type="${type}" class="${cls}" name="${name}" value="${esc(v)}"> ${esc(text)}</label>`;
+  const block = i => `<div class="pk"><h2>Subject ${i}${i === 2 ? ' (optional)' : ''}</h2>
+    ${chips(subs, n => chip('radio', 'pkSub', 'sub' + i, n, n))}
+    ${i === 2 ? chips([''], () => chip('radio', 'pkSub', 'sub2', '', 'No second subject')) : ''}
+    <p><b>Classes for subject ${i}</b></p>
+    ${chips([...S.classes].sort(byClass), c => chip('checkbox', 'pkCls', 'cls' + i, c.id, classLabel(c)))}</div>`;
+  return pageHead('Choose My Subjects', 'Choose your department, your subjects and your classes.')
+    + `<div class="card noprint"><h2>My department (1 or 2)</h2>${chips(S.depts || [], d => chip('checkbox', 'pkDept', 'dept', d.id, d.name))}${block(1)}${block(2)}<button class="btn gold" id="joinSend" style="width:100%">Send request to join</button></div>`
     + (mine.length ? `<div class="card"><h2>My requests</h2>${mine.map(x => { const st = apprStatus(x), [k, t] = APPR[st]; return `<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)"><span>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span><span>${st === 'withdrawn' ? `<button class="btn ghost" data-appr="${x.id}" data-v="pending">Ask again</button> ` : ''}<button class="btn danger" data-release="${x.id}">Remove</button></span></div>`; }).join('')}</div>` : '');
 };
 PAGE_AFTER.choose = el => {
-  const blocks = [...el.querySelectorAll('.pk')], send = el.querySelector('#joinSend'); if (!send) return;
-  blocks.forEach(b => { b.querySelector('.pkSub').onchange = e => {
-    const sub = U0(e.target.value), dep = b.querySelector('.pkDept'), ds = (S.depts || []).filter(d => (d.subjects || []).some(n => U0(n) === sub)), list = freeClasses(sub);
-    dep.innerHTML = `<option value="">${sub && !ds.length ? 'No department has this subject' : 'Choose department'}</option>` + ds.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
-    dep.disabled = !ds.length;
-    b.querySelector('.pkCls').innerHTML = list.map(o => `<label class="chip cl"><input type="checkbox" value="${esc(o.v)}"> ${esc(o.cls)}</label>`).join('') || '<span class="muted">No free classes</span>';
-  }; });
+  const send = el.querySelector('#joinSend'); if (!send) return;
+  el.querySelectorAll('.pkDept').forEach(t => t.onchange = () => {
+    if (el.querySelectorAll('.pkDept:checked').length > MAX_DEPTS) { t.checked = false; toast('You can belong to a maximum of two departments', true); }
+  });
   send.onclick = () => guard(async () => {
-    const picks = blocks.map(b => ({ sub: U0(b.querySelector('.pkSub').value), did: b.querySelector('.pkDept').value, cls: [...b.querySelectorAll('.pkCls input:checked')].map(x => x.value) })).filter(p => p.sub);
-    if (!picks.length || picks.some(p => !p.did || !p.cls.length)) return toast('For each subject choose its department and at least one class', true);
+    const dids = [...el.querySelectorAll('.pkDept:checked')].map(x => x.value);
+    const picks = [...el.querySelectorAll('.pk')].map(b => ({ sub: (b.querySelector('.pkSub:checked') || {}).value || '', cls: [...b.querySelectorAll('.pkCls:checked')].map(x => x.value) })).filter(p => p.sub);
+    if (!dids.length || !picks.length || picks.some(p => !p.cls.length)) return toast('Choose a department, a subject and at least one class', true);
     await loadSchoolData();
+    const chosen = (S.depts || []).filter(d => dids.includes(d.id)), holds = (d, n) => (d.subjects || []).some(x => U0(x) === n);
+    const lost = picks.find(p => !chosen.some(d => holds(d, p.sub))), extra = chosen.find(d => !picks.some(p => holds(d, p.sub)));
+    if (lost) return toast(`${lost.sub} is not in the department you ticked`, true);
+    if (extra) return toast(`${extra.name} does not have the subject you chose. Untick it.`, true);
     if (new Set([...liveSubs().map(x => U0(x.name)), ...picks.map(p => p.sub)]).size > MAX_SUBJECTS) return toast('You can teach a maximum of two subjects', true);
-    if (new Set([...myDeptIds(), ...picks.map(p => p.did)]).size > MAX_DEPTS) return toast('You can belong to a maximum of two departments', true);
+    if (new Set([...myDeptIds(), ...dids]).size > MAX_DEPTS) return toast('You can belong to a maximum of two departments', true);
     if (!await confirmBox('Send your request to the head of department?', 'Send')) return;
-    const me = S.profile.id; let sent = 0, total = 0;
-    for (const p of picks) {
-      let got = 0;
-      for (const v of p.cls) { total++; if (await claimOne(v, me)) got++; }
-      sent += got;
-      if (got && !myDepts(me).includes(p.did) && reqStatus(me, p.did) !== 'pending') await saveRequest(me, p.did, 'pending');
+    const me = S.profile.id, got = new Set(), missed = [];
+    for (const p of picks) for (const cid of p.cls) {
+      const label = classLabel(S.classes.find(c => c.id === cid)), o = freeClasses(p.sub).find(x => x.cls === label);
+      if (o && await claimOne(o.v, me)) got.add(p.sub); else missed.push(`${label} ${p.sub}`);
     }
+    for (const d of chosen) if ([...got].some(n => holds(d, n)) && !myDepts(me).includes(d.id) && reqStatus(me, d.id) !== 'pending') await saveRequest(me, d.id, 'pending');
     await loadSchoolData();
-    toast(sent === total ? 'Request sent. Wait for the head of department.' : `${sent} of ${total} classes sent. The others were taken or full.`, sent !== total); route();
+    if (!got.size) return toast(`Nothing sent. Not available: ${missed.join(', ')}`, true);
+    toast(missed.length ? `Sent, except: ${missed.join(', ')} (taken, not offered or class full)` : 'Request sent. Wait for the head of department.', !!missed.length); route();
   });
 };
 </script>
