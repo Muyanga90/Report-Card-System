@@ -1748,6 +1748,11 @@ function shortComment(m, scale) {
   const t = ['Exceptional mastery. Keep it up.', 'Advanced, nearly Outstanding. Well done.', 'Basic pass. Practise regularly.', 'Satisfactory, nearly Basic. Keep pushing.'][g - 1] || 'Keep working hard.';
   return g > 1 ? `${t} Need ${need(g - 1)} more marks for Grade ${g - 1}.` : t;
 }
+/* head teacher's words for a learner who has not yet achieved, naming every subject that needs help */
+function headSupport(weak) {
+  const list = weak.length > 1 ? `${weak.slice(0, -1).join(', ')} and ${weak[weak.length - 1]}` : weak[0];
+  return `Keep practising, you are getting there. Do not lose hope, your breakthrough is coming! ${list ? `You need extra help in ${list}.` : ''} Ask your teachers, parents and fellow learners to help you improve in the areas you have not performed well. We believe in you!`.replace('  ', ' ');
+}
 function slipHTML(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
@@ -1768,8 +1773,8 @@ function slipHTML(d) {
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
   <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
-  <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || (ok ? 'Excellent work. Keep it up.' : 'Good progress. Aim higher.'))}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.map(n => `<div class="wk">${esc(n)}</div>`).join('')}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
-  <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || (ok ? 'Impressive results. Keep it up.' : 'Impressive progress. Aim higher.'))}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
+  <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || (ok ? 'Brilliant work! You have made us proud. Work extra hard, for the best is still ahead.' : 'Good progress. Every effort counts, so aim higher and you will shine.'))}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.map(n => `<div class="wk">${esc(n)}</div>`).join('')}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
+  <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || (ok && !missed.length ? 'Congratulations, you shine! You have shown what hard work can do. Now work extra hard, aim even higher and help your fellow learners rise with you.' : headSupport(weakSorted)))}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
   <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Points = total of the grades in all subjects (lower is better). Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.' : ''}</div>
   <div class="rc-ft"><span>Republic of Zambia.${phone ? ` For assistance: Call ${esc(phone)}` : ''}</span><span>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
 }
@@ -3846,6 +3851,7 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .slip.rc.a4f .rc-box:not(.hdbox){min-height:172px;display:flex;flex-direction:column}
 .slip.rc.a4f .rc-box:not(.hdbox) .sg{margin-top:auto;padding-bottom:10px}
 .slip.rc.a4f .hdbox{position:relative;min-height:160px}
+.slip.rc.a4f .hdbox .b{max-width:56%}
 .slip.rc.a4f .hdbox .stampbox{position:absolute!important;left:auto!important;top:auto!important;right:150px!important;bottom:4px!important;width:150px!important;margin:0!important;transform:none}
 </style>
 <script>
