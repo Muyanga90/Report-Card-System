@@ -671,7 +671,20 @@ const confirmBox = (msg, ok = 'Yes, continue') => new Promise(res => {
 });
 const formData = el => { const o = {}; $$('[name]', el).forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim(); }); return o; };
 async function guard(fn) { try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } }
-function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p); p.querySelectorAll('.slip.a4f').forEach(x => { x.style.zoom = ''; const w = x.style.width; x.style.width = '748px'; const h = x.offsetHeight; x.style.width = w; if (h > 1065) x.style.zoom = 1065 / h; }); setTimeout(() => window.print(), 80); }
+/* Phone browsers in dark mode darken printed pages. A PDF drawn as a picture keeps the card's own white and navy. */
+const isPhoneDevice = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+async function savePDF(slips, name) {
+  await loadPdfLib();
+  const pages = slips.map(x => { const c = x.cloneNode(true); c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0;page-break-after:auto;break-after:auto'; return c; });
+  const opt = { margin: 6, filename: name + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2.5, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } };
+  let w = html2pdf().set(opt).from(pages[0]).toPdf();
+  for (const c of pages.slice(1)) w = w.get('pdf').then(pdf => pdf.addPage()).from(c).toContainer().toCanvas().toPdf();
+  await w.save();
+}
+function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p);
+  const slips = [...p.querySelectorAll('.slip.a4f')];
+  if (slips.length && isPhoneDevice()) { toast('Preparing your PDF…'); return guard(() => savePDF(slips, slips.length === 1 ? 'report-card' : 'report-cards')); }
+  p.querySelectorAll('.slip.a4f').forEach(x => { x.style.zoom = ''; const w = x.style.width; x.style.width = '748px'; const h = x.offsetHeight; x.style.width = w; if (h > 1065) x.style.zoom = 1065 / h; }); setTimeout(() => window.print(), 80); }
 
 /* ---------------- STATE ---------------- */
 const S = {
@@ -3460,7 +3473,7 @@ function renderParentPortal() {
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
     $('#pout').innerHTML = `<div class="row end noprint" style="margin-bottom:8px"><button class="btn ghost" id="pcsv">Download CSV</button><button class="btn ghost" id="pprint">Print</button><button class="btn gold" id="ppdf">Download PDF</button></div><div id="pslip">${html}</div>`;
     $('#pprint').onclick = () => printHTML(html);
-    $('#ppdf').onclick = () => guard(async () => { await loadPdfLib(); const el = $('#pslip .slip').cloneNode(true); el.style.cssText += ';page-break-after:auto;margin:0;max-width:none'; await html2pdf().set({ margin: 8, filename: fname + '.pdf', image: { type: 'jpeg', quality: .96 }, html2canvas: { scale: 2 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).save(); });
+    $('#ppdf').onclick = () => guard(() => savePDF([$('#pslip .slip')], fname));
     $('#pcsv').onclick = () => { const L = [['Learner', fullName(d.learner)], ['School', d.school.name], ['Class', `${formName(form)} ${d.class.name}`], ['Term / Year', `${term} / ${year}`], ['Result', me.result], ['Position', `${me.position} / ${rows.length}`], [], ['Subject', 'Mark', 'Grade', 'Competence level']]; d.subjects.forEach((s, i) => { const m = me.marks[i], g = gradeOf(m, scl); L.push([s.name, m ?? '', m === 'AB' ? 'ABSENT' : (g ?? ''), g ? levelOf(g, scl) : '']); }); download(fname + '.csv', '\ufeff' + L.map(r => r.map(csvCell).join(',')).join('\n')); };
   });
   $('#pc').addEventListener('keydown', e => { if (e.key === 'Enter') $('#pgo').click(); }); applyMedia(); parentBoard();
