@@ -1125,7 +1125,7 @@ const PAGES = [
   { k: 'admin', t: 'Admin Desk', i: 'gear', r: ['super_admin', 'school_admin'] }
 ];
 function renderShell() {
-  const opts = isSuper() ? `<select id="schoolSel" title="Working school">${S.schools.map(s => `<option value="${s.id}" ${S.school && s.id === S.school.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '';
+  const opts = isSuper() ? `<select id="schoolSel" title="Working school">${S.schools.map(s => `<option value="${s.id}" ${S.school && s.id === S.school.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : (role() === 'teacher' && S.school ? `<div class="school-tag" title="${esc(S.school.name)}">${esc(S.school.name)}</div>` : '');
   const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).filter((p, i, a) => !p.g || (a[i + 1] && !a[i + 1].g)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
   $('#root').innerHTML = `${!LIVE ? '<div class="demo-banner">DEMO MODE &ndash; data is saved in this browser only. Add your Supabase keys in index.html to go live.</div>' : ''}
   <div id="app"><div id="top"><button id="menuBtn" aria-label="Menu">&#9776;</button><div class="brand"><i class="coa"><img src="${COA}" alt="Zambia coat of arms"></i><span>Termly Report Form System</span></div><div class="sp"></div>${opts}
@@ -4392,8 +4392,10 @@ PAGE_AFTER.choose = el => {
     let html = await page();
     const isDep = dep === S.profile.id, w = win();
     let card = `<div class="card noprint"><h2>Result entry dates · Term ${esc(S.ctx.term)}, ${esc(S.ctx.year)}</h2><p><b>${esc(status())}</b></p>`;
-    if (isDep) card += `<div class="field"><label>Opening date and time</label><input type="datetime-local" id="winOpen"></div><div class="field"><label>Closing date and time</label><input type="datetime-local" id="winClose"></div><button class="btn gold" id="winSave" style="width:100%">Save dates</button>${w ? '<button class="btn ghost" id="winReopen" style="width:100%;margin-top:8px">Open now until the closing date above</button>' : ''}`;
-    html += card + '</div>';
+    if (isDep || isSuper()) card += `<div class="field"><label>Opening date and time</label><input type="datetime-local" id="winOpen"></div><div class="field"><label>Closing date and time</label><input type="datetime-local" id="winClose"></div><button class="btn gold" id="winSave" style="width:100%">Save dates</button>${w ? '<button class="btn ghost" id="winReopen" style="width:100%;margin-top:8px">Open now until the closing date above</button>' : ''}`;
+    /* shown at the top, straight under the page heading */
+    const first = html.indexOf('<div class="card');
+    html = html.slice(0, first) + card + '</div>' + html.slice(first);
     /* the head teacher already has the Parent Notice page; the deputy gets it here */
     if (isDep && !isAdmin()) html += await PAGE_FN.notice();
     return html;
@@ -4407,11 +4409,15 @@ PAGE_AFTER.choose = el => {
       await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'school.window', detail: JSON.stringify({ v: 1, term: +S.ctx.term, year: +S.ctx.year, open: o.toISOString(), close: c.toISOString() }), at: new Date().toISOString() });
       toast('Entry dates saved'); route();
     });
-    const a = el.querySelector('#winSave'), b = el.querySelector('#winReopen');
+    const a = el.querySelector('#winSave'), b = el.querySelector('#winReopen'), cur = win();
+    /* show the dates already saved, in the phone's local time */
+    const local = t => new Date(Date.parse(t) - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    if (a && cur) { el.querySelector('#winOpen').value = local(cur.open); el.querySelector('#winClose').value = local(cur.close); }
     if (a) a.onclick = () => save(false);
     if (b) b.onclick = () => save(true);
     if (el.querySelector('#nsave')) PAGE_AFTER.notice(el);
   };
 })();
 </script>
+<style>.school-tag{flex:1 1 0;min-width:100px;max-width:340px;margin:0;padding:6px 6px;border:1px solid rgba(255,255,255,.25);border-radius:10px;color:#fff;font-weight:700;font-size:13px;line-height:1.25;text-align:center;overflow-wrap:anywhere}</style>
 </body></html>
