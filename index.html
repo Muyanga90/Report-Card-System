@@ -2610,8 +2610,8 @@ function deptPicks(d, mayEdit) {
   const rows = [...S.classes].sort(byClass).map(c => { const items = classSubs(c).map(n => { const k = pickKey(c.id, n), other = S.depts.find(x => x.id !== d.id && inDept(x, c.id, n)), on = inDept(d, c.id, n);
       if (!mayEdit) return `<span class="chip">${on ? '✓ ' : ''}${esc(n)}</span>`;
       return `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-pk="${esc(k)}" ${on ? 'checked' : ''} ${other && !on ? 'disabled' : ''}> ${esc(n)}${other && !on ? ` <small>(${esc(other.name)})</small>` : ''}</label>`; }).join('');
-    return `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${items || '<span class="muted">No subjects added yet.</span>'}</div></div>`; }).join('');
-  return `<div class="dp-sec"><b>${mayEdit ? 'Tick the subjects of this department in each class' : 'Classes and their subjects (✓ belongs to this department)'}</b>${rows || '<p class="muted">The head teacher has not added classes yet.</p>'}${mayEdit ? `<button class="btn gold noprint" data-savepicks="${d.id}">Save department subjects</button>` : ''}</div>`;
+    return `<div class="pk-row"><b>${esc(classLabel(c))}</b><div class="pk-subs">${items || '<span class="muted">No subjects yet</span>'}</div></div>`; }).join('');
+  return `<div class="dp-sec"><b>${mayEdit ? 'Tick the subjects of this department in each class' : 'Classes and their subjects (✓ belongs to this department)'}</b>${rows ? `<div class="pk-grid">${rows}</div>` : '<p class="muted">The head teacher has not added classes yet.</p>'}${mayEdit ? `<button class="btn gold noprint" data-savepicks="${d.id}">Save department subjects</button>` : ''}</div>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-savepicks]'); if (!b) return;
@@ -4072,6 +4072,10 @@ body:has(.lshow) #zoomBox{display:none!important}
 .ls-body dl{display:flex!important;flex-direction:row;align-items:stretch;gap:12px;text-align:left}
 .ls-body dl>div{flex:1 1 0;min-width:0;margin:0!important;display:block!important}
 @media (max-width:520px){.ls-body dl{flex-direction:column}.ls-body dl>div{flex:none}}
+.pk-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(145px,1fr))!important;gap:8px;margin-bottom:12px;text-align:left}
+.pk-row{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.pk-row .pk-subs{display:flex!important;flex-direction:row!important;flex-wrap:wrap;justify-content:flex-start!important;gap:4px}
+.pk-row .pk-subs .chip{margin:0!important;padding:4px 7px!important;min-height:0;font-size:12px}
 </style>
 <style id="phone-fit">
 body.phone,body.phone *{box-sizing:border-box}
