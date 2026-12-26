@@ -4350,4 +4350,68 @@ PAGE_AFTER.choose = el => {
   };
 })();
 </script>
+<script id="entry-window">
+(() => {
+  let wins = [], dep = '';
+  const parse = a => { try { return JSON.parse(a.detail) || {}; } catch { return {}; } };
+  const rows = async action => (await DB.select('audit_log', { school_id: S.school.id, action })).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  async function load() {
+    try {
+      const [w, d] = await Promise.all([rows('school.window'), rows('school.deputy')]);
+      wins = w.map(parse); dep = d.length ? parse(d[d.length - 1]).teacher_id || '' : '';
+    } catch (e) { console.warn('Entry dates not loaded', e); }
+  }
+  const win = () => wins.filter(w => +w.term === +S.ctx.term && +w.year === +S.ctx.year).pop();
+  const when = t => new Date(t).toLocaleString();
+  const closed = () => { const w = win(); return !!w && (Date.now() < Date.parse(w.open) || Date.now() > Date.parse(w.close)); };
+  const status = () => { const w = win(); if (!w) return 'No entry dates set for this term.'; const n = Date.now();
+    return n < Date.parse(w.open) ? `Result entry opens on ${when(w.open)}.` : n > Date.parse(w.close) ? `Result entry closed on ${when(w.close)}. Locked, awaiting publishing to parents.` : `Result entry is open until ${when(w.close)}.`; };
+
+  const locks = loadLocks; loadLocks = async (...a) => { await locks(...a); await load(); };
+  ['saveMark', 'saveAssess'].forEach(name => {
+    const save = name === 'saveMark' ? saveMark : saveAssess;
+    const guarded = async inp => { if (closed() && !isSuper()) { toast(status(), true); return route(); } return save(inp); };
+    if (name === 'saveMark') saveMark = guarded; else saveAssess = guarded;
+  });
+  ['mymarks', 'results'].forEach(k => {
+    const after = PAGE_AFTER[k];
+    PAGE_AFTER[k] = async el => {
+      if (after) await after(el);
+      if (!win()) return;
+      el.insertAdjacentHTML('afterbegin', `<div class="card noprint"><b>${esc(status())}</b></div>`);
+      const shut = closed() && !isSuper();
+      if (shut) el.querySelectorAll('input.mk').forEach(i => i.disabled = true);
+      /* lock the open screen when the deadline passes */
+      const timer = setInterval(() => { if (!el.isConnected || !/^#\/(mymarks|results)/.test(location.hash)) return clearInterval(timer); if (!isSuper() && closed() !== shut) { clearInterval(timer); route(); } }, 15000);
+    };
+  });
+
+  const page = PAGE_FN.notices, after = PAGE_AFTER.notices;
+  PAGE_FN.notices = async () => {
+    await load();
+    let html = await page();
+    const isDep = dep === S.profile.id, w = win();
+    let card = `<div class="card noprint"><h2>Result entry dates · Term ${esc(S.ctx.term)}, ${esc(S.ctx.year)}</h2><p><b>${esc(status())}</b></p>`;
+    if (isDep) card += `<div class="field"><label>Opening date and time</label><input type="datetime-local" id="winOpen"></div><div class="field"><label>Closing date and time</label><input type="datetime-local" id="winClose"></div><button class="btn gold" id="winSave" style="width:100%">Save dates</button>${w ? '<button class="btn ghost" id="winReopen" style="width:100%;margin-top:8px">Open now until the closing date above</button>' : ''}`;
+    html += card + '</div>';
+    /* the head teacher already has the Parent Notice page; the deputy gets it here */
+    if (isDep && !isAdmin()) html += await PAGE_FN.notice();
+    return html;
+  };
+  PAGE_AFTER.notices = el => {
+    after(el);
+    const save = now => guard(async () => {
+      const o = now ? new Date() : new Date(el.querySelector('#winOpen').value), c = new Date(el.querySelector('#winClose').value);
+      if (isNaN(o) || isNaN(c)) return toast('Choose the dates first', true);
+      if (c <= o || c <= new Date()) return toast('The closing date must be later than the opening date and in the future', true);
+      await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'school.window', detail: JSON.stringify({ v: 1, term: +S.ctx.term, year: +S.ctx.year, open: o.toISOString(), close: c.toISOString() }), at: new Date().toISOString() });
+      toast('Entry dates saved'); route();
+    });
+    const a = el.querySelector('#winSave'), b = el.querySelector('#winReopen');
+    if (a) a.onclick = () => save(false);
+    if (b) b.onclick = () => save(true);
+    if (el.querySelector('#nsave')) PAGE_AFTER.notice(el);
+  };
+})();
+</script>
 </body></html>
