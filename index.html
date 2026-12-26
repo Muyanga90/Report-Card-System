@@ -2615,8 +2615,8 @@ PAGE_AFTER.departments = el => {
       d.subjects = d.subjects.map(x => x === old ? n : x);
       return commit(S.subjects.some(x => U(x.name) === old && d.classes.includes(x.class_id)) ? 'Subject renamed. Classes already given this subject still show the old name.' : 'Subject renamed'); }
     if (act === 'addmem') { const tid = pick('mem'); if (!tid) return toast('Choose a teacher first', true); const cur = myDepts(tid); if (cur.length >= MAX_DEPTS) return toast(`That teacher is already in ${MAX_DEPTS} departments`, true); return run('Teacher added to ' + d.name, () => saveMember(tid, [...cur, d.id])); }
-    if (act === 'approve') { const tid = b.dataset.v, cur = myDepts(tid); if (!cur.includes(d.id) && cur.length >= MAX_DEPTS) return toast(`That teacher already belongs to ${MAX_DEPTS} departments`, true); return run('Teacher approved', async () => { if (!cur.includes(d.id)) await saveMember(tid, [...cur, d.id]); await saveRequest(tid, d.id, 'approved'); }); }
-    if (act === 'reject') { const tid = b.dataset.v; if (!await confirmBox('Reject this request? Do this if the teacher does not belong to your department.', 'Reject')) return; return run('Request rejected', () => saveRequest(tid, d.id, 'rejected')); }
+    if (act === 'approve') { const tid = b.dataset.v, cur = myDepts(tid); if (!cur.includes(d.id) && cur.length >= MAX_DEPTS) return toast(`That teacher already belongs to ${MAX_DEPTS} departments`, true); return run('Teacher approved', async () => { if (!cur.includes(d.id)) await saveMember(tid, [...cur, d.id]); await saveRequest(tid, d.id, 'approved'); await decideSubjects(tid, d, 'approved'); }); }
+    if (act === 'reject') { const tid = b.dataset.v; if (!await confirmBox('Reject this request? Do this if the teacher does not belong to your department.', 'Reject')) return; return run('Request rejected', () => saveRequest(tid, d.id, 'rejected').then(() => decideSubjects(tid, d, 'rejected'))); }
     if (act === 'rmmem') { const tid = b.dataset.v; return run('Teacher removed from ' + d.name, () => saveMember(tid, myDepts(tid).filter(x => x !== d.id))); }
     if (act === 'addsub' || act === 'addcls') {
       const kind = act === 'addsub' ? 'subjects' : 'classes', v = act === 'addsub' ? (U(pick('newsub')) || pick('sub')) : pick('cls');
@@ -4127,4 +4127,60 @@ PAGE_AFTER.choose = el => {
 };
 </script>
 <style>.pick3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;text-align:left}.pick3 select{width:100%;padding-left:6px;padding-right:2px}</style>
+<script>
+/* Teacher flow: subject (max 2) -> department (max 2) -> classes -> send request to join */
+const MAX_SUBJECTS = 2;
+async function decideSubjects(tid, d, v) {
+  await loadSchoolData();
+  /* a rejection never touches a subject that the teacher's other department also holds */
+  const kept = v === 'rejected' ? (S.depts || []).filter(o => o.id !== d.id && (myDepts(tid).includes(o.id) || reqStatus(tid, o.id) === 'pending')).flatMap(o => (o.subjects || []).map(U0)) : [];
+  const names = (d.subjects || []).map(U0).filter(n => !kept.includes(n));
+  for (const x of S.subjects.filter(x => x.teacher_id === tid && names.includes(U0(x.name)) && apprStatus(x) === 'pending')) {
+    let status = v;
+    if (v === 'rejected') { try { if (await releaseSubject(x.id, true)) status = 'withdrawn'; } catch (e) { console.warn(e); } }
+    await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'subj.approval', detail: JSON.stringify({ teacher_id: tid, cs_id: x.id, status }), at: new Date().toISOString() });
+  }
+}
+const liveSubs = () => S.subjects.filter(x => x.teacher_id === S.profile.id && !['rejected', 'withdrawn'].includes(apprStatus(x)) && S.classes.some(c => c.id === x.class_id));
+const myDeptIds = () => [...new Set([...myDepts(), ...(S.depts || []).filter(d => reqStatus(S.profile.id, d.id) === 'pending').map(d => d.id)])];
+const freeClasses = sub => claimChoices('').map(o => { const [cls, n] = o.t.split(' — '); return { v: o.v, cls, n }; }).filter(o => U0(o.n) === sub);
+PAGE_FN.choose = async () => {
+  await loadLocks(); await loadSchoolData();
+  const mine = S.subjects.filter(x => x.teacher_id === S.profile.id && !isRejected(x) && S.classes.some(c => c.id === x.class_id));
+  const subs = [...new Set([...subjectList(), ...(S.depts || []).flatMap(d => d.subjects || []).map(U0)])];
+  const block = i => `<div class="pk" style="margin-bottom:18px"><h2>Subject ${i}${i === 2 ? ' (optional)' : ''}</h2>
+    <div class="field"><label>1. Subject</label><select class="pkSub" style="width:100%"><option value="">Choose subject</option>${subs.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+    <div class="field"><label>2. Department</label><select class="pkDept" style="width:100%" disabled><option value="">Choose department</option></select></div>
+    <label>3. Classes</label><div class="chips pkCls"><span class="muted">Choose a subject first</span></div></div>`;
+  return pageHead('Choose My Subjects', 'Choose up to two subjects, the department of each, and your classes.')
+    + `<div class="card noprint">${block(1)}${block(2)}<button class="btn gold" id="joinSend" style="width:100%">Send request to join</button></div>`
+    + (mine.length ? `<div class="card"><h2>My requests</h2>${mine.map(x => { const st = apprStatus(x), [k, t] = APPR[st]; return `<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)"><span>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span><span>${st === 'withdrawn' ? `<button class="btn ghost" data-appr="${x.id}" data-v="pending">Ask again</button> ` : ''}<button class="btn danger" data-release="${x.id}">Remove</button></span></div>`; }).join('')}</div>` : '');
+};
+PAGE_AFTER.choose = el => {
+  const blocks = [...el.querySelectorAll('.pk')], send = el.querySelector('#joinSend'); if (!send) return;
+  blocks.forEach(b => { b.querySelector('.pkSub').onchange = e => {
+    const sub = U0(e.target.value), dep = b.querySelector('.pkDept'), ds = (S.depts || []).filter(d => (d.subjects || []).some(n => U0(n) === sub)), list = freeClasses(sub);
+    dep.innerHTML = `<option value="">${sub && !ds.length ? 'No department has this subject' : 'Choose department'}</option>` + ds.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+    dep.disabled = !ds.length;
+    b.querySelector('.pkCls').innerHTML = list.map(o => `<label class="chip cl"><input type="checkbox" value="${esc(o.v)}"> ${esc(o.cls)}</label>`).join('') || '<span class="muted">No free classes</span>';
+  }; });
+  send.onclick = () => guard(async () => {
+    const picks = blocks.map(b => ({ sub: U0(b.querySelector('.pkSub').value), did: b.querySelector('.pkDept').value, cls: [...b.querySelectorAll('.pkCls input:checked')].map(x => x.value) })).filter(p => p.sub);
+    if (!picks.length || picks.some(p => !p.did || !p.cls.length)) return toast('For each subject choose its department and at least one class', true);
+    await loadSchoolData();
+    if (new Set([...liveSubs().map(x => U0(x.name)), ...picks.map(p => p.sub)]).size > MAX_SUBJECTS) return toast('You can teach a maximum of two subjects', true);
+    if (new Set([...myDeptIds(), ...picks.map(p => p.did)]).size > MAX_DEPTS) return toast('You can belong to a maximum of two departments', true);
+    if (!await confirmBox('Send your request to the head of department?', 'Send')) return;
+    const me = S.profile.id; let sent = 0, total = 0;
+    for (const p of picks) {
+      let got = 0;
+      for (const v of p.cls) { total++; if (await claimOne(v, me)) got++; }
+      sent += got;
+      if (got && !myDepts(me).includes(p.did) && reqStatus(me, p.did) !== 'pending') await saveRequest(me, p.did, 'pending');
+    }
+    await loadSchoolData();
+    toast(sent === total ? 'Request sent. Wait for the head of department.' : `${sent} of ${total} classes sent. The others were taken or full.`, sent !== total); route();
+  });
+};
+</script>
 </body></html>
