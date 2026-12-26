@@ -2605,12 +2605,45 @@ document.addEventListener('click', e => {
     toast(n + ' removed from ' + classLabel(c)); route();
   });
 });
+/* the head of department adds or removes a class subject from inside the department card; current ticks are kept */
+document.addEventListener('click', e => {
+  const add = e.target.closest('[data-pkadd]'), del = e.target.closest('[data-pkdel]'); if (!add && !del) return;
+  e.preventDefault();
+  const card = e.target.closest('.card'), did = card && card.dataset.d, sec = e.target.closest('.dp-sec');
+  const ticked = [...sec.querySelectorAll('[data-pk]:checked')].map(x => x.dataset.pk);
+  const cid = add ? add.dataset.pkadd : del.dataset.pkdel.split('|')[0];
+  const names = add ? sec.querySelector(`[data-pkname="${cid}"]`).value.split(/[,;]+/).map(U0).filter(Boolean) : [del.dataset.pkdel.slice(cid.length + 1)];
+  if (!names.length) return toast('Write the subject to add', true);
+  guard(async () => {
+    await loadSchoolData(); await loadDepts();
+    const d = S.depts.find(x => x.id === did), c = S.classes.find(x => x.id === cid); if (!d || !c) return;
+    if (!isHodOf(d) && !isAdmin()) return toast('Only the head of this department can change its subjects', true);
+    const taken = k => S.depts.some(x => x.id !== d.id && (x.picks || []).includes(k)), keys = names.map(n => pickKey(cid, n));
+    if (keys.some(taken)) return toast('That subject belongs to another department', true);
+    let picks = ticked.filter(k => !taken(k));
+    if (add) {
+      const list = [...new Set([...classSubs(c), ...names])];
+      if (list.length > 9) return toast('A class can have at most 9 subjects', true);
+      const left = await setClassSubs(c, list);
+      if (left && left.length) toast('No room on the report form for ' + left.join(', '), true);
+      picks = [...new Set([...picks, ...keys])];
+    } else {
+      const n = names[0], row = S.subjects.find(x => x.class_id === cid && U0(x.name) === n);
+      const who = row && row.teacher_id ? ` ${staffName(row.teacher_id) || 'A teacher'} teaches it.` : '';
+      if (!await confirmBox(`Remove ${esc(n)} from ${esc(classLabel(c))}?${esc(who)} ALL marks for this subject in this class, including earlier terms, will be permanently deleted.`, 'Delete subject and marks')) return;
+      await setClassSubs(c, classSubs(c).filter(x => x !== n));
+      picks = picks.filter(k => !keys.includes(k));
+    }
+    await loadDepts(); const now = S.depts.find(x => x.id === did); now.picks = picks; await saveDepts();
+    toast(add ? 'Subject added to ' + classLabel(c) : 'Subject removed from ' + classLabel(c)); route();
+  });
+});
 /* every class subject shows in every department; the head of department ticks the ones that are theirs */
 function deptPicks(d, mayEdit) {
   const rows = [...S.classes].sort(byClass).map(c => { const items = classSubs(c).map(n => { const k = pickKey(c.id, n), other = S.depts.find(x => x.id !== d.id && inDept(x, c.id, n)), on = inDept(d, c.id, n);
       if (!mayEdit) return `<span class="chip">${on ? '✓ ' : ''}${esc(n)}</span>`;
-      return `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-pk="${esc(k)}" ${on ? 'checked' : ''} ${other && !on ? 'disabled' : ''}> ${esc(n)}${other && !on ? ` <small>(${esc(other.name)})</small>` : ''}</label>`; }).join('');
-    return `<div class="pk-row"><b>${esc(classLabel(c))}</b><div class="pk-subs">${items || '<span class="muted">No subjects yet</span>'}</div></div>`; }).join('');
+      return `<span class="pk-item"><label class="chip cl" style="cursor:pointer"><input type="checkbox" data-pk="${esc(k)}" ${on ? 'checked' : ''} ${other && !on ? 'disabled' : ''}> ${esc(n)}${other && !on ? ` <small>(${esc(other.name)})</small>` : ''}</label>${other && !on ? '' : `<button type="button" class="pk-x noprint" data-pkdel="${esc(k)}" aria-label="Remove ${esc(n)} from ${esc(classLabel(c))}">×</button>`}</span>`; }).join('');
+    return `<div class="pk-row"><b>${esc(classLabel(c))}</b><div class="pk-subs">${items || '<span class="muted">No subjects yet</span>'}</div>${mayEdit ? `<div class="pk-add noprint"><input data-pkname="${c.id}" placeholder="Subject" maxlength="30"><button type="button" class="btn gold sm" data-pkadd="${c.id}">+ Add</button></div>` : ''}</div>`; }).join('');
   return `<div class="dp-sec"><b>${mayEdit ? 'Tick the subjects of this department in each class' : 'Classes and their subjects (✓ belongs to this department)'}</b>${rows ? `<div class="pk-grid">${rows}</div>` : '<p class="muted">The head teacher has not added classes yet.</p>'}${mayEdit ? `<button class="btn gold noprint" data-savepicks="${d.id}">Save department subjects</button>` : ''}</div>`;
 }
 document.addEventListener('click', e => {
@@ -4076,6 +4109,9 @@ body:has(.lshow) #zoomBox{display:none!important}
 .pk-row{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .pk-row .pk-subs{display:flex!important;flex-direction:row!important;flex-wrap:wrap;justify-content:flex-start!important;gap:4px}
 .pk-row .pk-subs .chip{margin:0!important;padding:4px 7px!important;min-height:0;font-size:12px}
+.pk-item{display:inline-flex;align-items:center;gap:2px}
+.pk-x{border:1px solid #b3261e;background:#fff;color:#b3261e;border-radius:50%;width:24px;height:24px;line-height:1;padding:0;cursor:pointer;font-weight:700}
+.pk-add{display:flex;gap:4px;margin-top:auto}.pk-add input{flex:1;min-width:0;padding:6px}.pk-add .btn{padding:6px 8px}
 </style>
 <style id="phone-fit">
 body.phone,body.phone *{box-sizing:border-box}
