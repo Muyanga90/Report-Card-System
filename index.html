@@ -675,12 +675,32 @@ async function guard(fn) { try { return await fn(); } catch (e) { console.error(
 const isPhoneDevice = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 async function savePDF(slips, name) {
   await loadPdfLib();
-  const pages = slips.map(x => { const c = x.cloneNode(true); c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0;page-break-after:auto;break-after:auto'; return c; });
+  const pages = slips.map(x => { const c = x.cloneNode(true); c.style.display = ''; c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0;page-break-after:auto;break-after:auto'; return c; });
   const opt = { margin: 6, filename: name + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2.5, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } };
   let w = html2pdf().set(opt).from(pages[0]).toPdf();
   for (const c of pages.slice(1)) w = w.get('pdf').then(pdf => pdf.addPage()).from(c).toContainer().toCanvas().toPdf();
   await w.save();
 }
+/* On a phone the card is shown as a picture of the whole A4 page: nothing is squeezed or cut off, and dark mode leaves pictures alone. */
+async function showAsPage(slip) {
+  slip.dataset.shot = '1';
+  try {
+    await loadPdfLib();
+    const c = slip.cloneNode(true); c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0';
+    const canvas = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' } }).from(c).toCanvas().get('canvas');
+    if (!slip.isConnected) return;
+    const img = document.createElement('img'); img.className = 'slip-page noprint'; img.alt = 'Report card'; img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'display:block;width:100%;height:auto;margin:0 auto 8px;background:#fff';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost noprint'; b.textContent = 'Edit or view as text'; b.style.marginBottom = '16px';
+    b.onclick = () => { const pic = slip.style.display === 'none'; slip.style.display = pic ? '' : 'none'; img.style.display = pic ? 'none' : 'block'; b.textContent = pic ? 'Show full page' : 'Edit or view as text'; };
+    slip.before(img, b); slip.style.display = 'none';
+  } catch (e) { console.warn('Page picture not made', e); }
+}
+let shotQueue = Promise.resolve();
+if (isPhoneDevice()) new MutationObserver(() => document.querySelectorAll('.slip.a4f:not([data-shot])').forEach(x => {
+  if (x.closest('#printArea') || x.closest('.html2pdf__overlay')) return;
+  x.dataset.shot = '1'; shotQueue = shotQueue.then(() => showAsPage(x));
+})).observe(document.body, { childList: true, subtree: true });
 function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location.hash)) return toast('Teachers cannot print learner report forms', true); const p = $('#printArea'); p.innerHTML = html; applyTexts(p);
   const slips = [...p.querySelectorAll('.slip.a4f')];
   if (slips.length && isPhoneDevice()) { toast('Preparing your PDF…'); return guard(() => savePDF(slips, slips.length === 1 ? 'report-card' : 'report-cards')); }
@@ -1719,14 +1739,23 @@ function learnerComps(subs, marks, scale) {
 
 const dmy = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-'); };
 const longDate = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
+/* short subject comments, as on the school's card */
+function shortComment(m, scale) {
+  if (m === 'AB') return 'Absent. See your teacher to make up this test.';
+  const g = gradeOf(m, scale); if (g == null) return '';
+  const need = k => (scale[k - 1] ? Math.ceil(scale[k - 1].min_mark - m) : 0);
+  if (g >= scale.length) return `Not achieved. Seek remedial help and practise daily. Need ${need(scale.length - 1)} more marks to pass.`;
+  const t = ['Exceptional mastery. Keep it up.', 'Advanced, nearly Outstanding. Well done.', 'Basic pass. Practise regularly.', 'Satisfactory, nearly Basic. Keep pushing.'][g - 1] || 'Keep working hard.';
+  return g > 1 ? `${t} Need ${need(g - 1)} more marks for Grade ${g - 1}.` : t;
+}
 function slipHTML(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
   const rowsH = subs.map((sn, i) => {
     const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
-    if (m === 'AB' || (g != null && g >= 4)) weak.push(sn);
+    if (m === 'AB' || (g != null && g >= scale.length)) weak.push(sn);
     const t = k => { const v = asm ? asm[k][i] : ''; return v === '' || v == null ? '-' : v; };
-    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td class="${g != null && g >= scale.length ? 'bad' : ''}">${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(subjComment(m, scale, i)) }</td></tr>`;
+    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td class="${g != null && g >= scale.length ? 'bad' : ''}">${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(shortComment(m, scale))}</td></tr>`;
   });
   while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
   const weakSorted = [...weak], cm = slipComments(comp, [] /* weak subjects are listed once, under Learning areas */, +form >= 10 ? subs.length : 6), ok = comp.achieved;
@@ -1739,10 +1768,10 @@ function slipHTML(d) {
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
   <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
-  <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || cm.teacher)}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.length ? esc(weakSorted.join(', ')) : ''}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i></div></div></div>
-  <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || cm.head)}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
+  <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || (ok ? 'Excellent work. Keep it up.' : 'Good progress. Aim higher.'))}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.map(n => `<div class="wk">${esc(n)}</div>`).join('')}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
+  <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || (ok ? 'Impressive results. Keep it up.' : 'Impressive progress. Aim higher.'))}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
   <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Points = total of the grades in all subjects (lower is better). Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.' : ''}</div>
-  <div class="rc-ft"><span>${phone ? `For assistance: Call ${esc(phone)}` : ''}</span><span></span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
+  <div class="rc-ft"><span>Republic of Zambia.${phone ? ` For assistance: Call ${esc(phone)}` : ''}</span><span>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
 }
 const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id), stats: classStats(rows, subjectsOf(c.id).length), note: (S.cm || {})[r.id] });
 PAGE_FN.print = async () => {
@@ -3812,6 +3841,12 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .slip.rc.a4f .rc-meta span{color:#5B6880!important}.slip.rc.a4f .rc-meta b{color:#1E314F!important}
 .slip.rc.a4f .rc-meta b.bad,.slip.rc.a4f .rc-meta .bad{color:#A92A20!important}
 .slip.rc.a4f .rc-t th{color:#FFFFFF!important}
+.slip.rc.a4f .gw .wk{font-weight:400;color:#222327;text-align:center;line-height:1.3;padding:3px 0}
+.slip.rc.a4f .rc-box .sg{align-items:flex-start}.slip.rc.a4f .gw{flex:1}
+.slip.rc.a4f .rc-box:not(.hdbox){min-height:172px;display:flex;flex-direction:column}
+.slip.rc.a4f .rc-box:not(.hdbox) .sg{margin-top:auto;padding-bottom:10px}
+.slip.rc.a4f .hdbox{position:relative;min-height:160px}
+.slip.rc.a4f .hdbox .stampbox{position:absolute!important;left:auto!important;top:auto!important;right:150px!important;bottom:4px!important;width:150px!important;margin:0!important;transform:none}
 </style>
 <script>
 /* phone fit: tables with 5 columns or fewer wrap their text instead of scrolling sideways */
