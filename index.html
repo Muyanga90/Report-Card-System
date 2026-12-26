@@ -785,9 +785,7 @@ document.addEventListener('click', e => {
   const rel = e.target.closest('[data-release]');
   if (rel) { e.preventDefault(); const id = rel.dataset.release; guard(async () => {
     if (!await confirmBox('Remove this subject from your list? Marks already entered are kept.', 'Remove')) return;
-    if (LIVE) { let r = await sb.rpc('release_subject', { p_id: id }); if (r.error) r = await sb.from('class_subjects').update({ teacher_id: null }).eq('id', id); if (r.error) throw r.error; }
-    else await DB.update('class_subjects', id, { teacher_id: null });
-    await loadSchoolData(); toast('Subject removed'); route(); }); return; }
+    toast(await releaseSubject(id) ? 'Removed' : 'Withdrawn, but the database still holds this subject. Ask your administrator to remove it.'); route(); }); return; }
   if (!e.target.closest('#claimBtn')) return;
   guard(async () => {
     const v = $('#claimSel').value, me = S.profile.id; if (!v) return toast('Choose a subject first', true);
@@ -2267,6 +2265,21 @@ function loadPdfLib() { return new Promise((res, rej) => { if (window.html2pdf) 
 
 /* --- My Marks: a teacher enters results for one of their own class-subjects --- */
 /* ---------------- TEACHING APPROVAL: the head of department confirms who teaches what ---------------- */
+/* returns true only when the database really freed the subject */
+async function releaseSubject(id) {
+  const row = S.subjects.find(x => x.id === id); if (!row || !row.teacher_id) return true;
+  const holder = row.teacher_id, held = async () => { await loadSchoolData(); return S.subjects.some(x => x.id === id && x.teacher_id === holder); };
+  let why = '';
+  if (LIVE) {
+    const a = await sb.rpc('release_subject', { p_id: id }); if (a.error) why = a.error.message;
+    if (!await held()) return true;
+    const b = await sb.from('class_subjects').update({ teacher_id: null }).eq('id', id).select(); if (b.error) why = b.error.message;
+  } else await DB.update('class_subjects', id, { teacher_id: null });
+  if (!await held()) return true;
+  console.warn('Subject not released', why);
+  await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'subj.approval', detail: JSON.stringify({ teacher_id: holder, cs_id: id, status: 'withdrawn' }), at: new Date().toISOString() });
+  await loadApprovals(); return false;
+}
 async function loadApprovals() {
   await loadDepts();
   let rows = []; try { rows = await DB.select('audit_log', { school_id: S.school.id, action: 'subj.approval' }); } catch (e) { console.warn('Approvals not loaded', e); }
@@ -2278,9 +2291,10 @@ const headOfSchool = uid => (uid === (S.profile && S.profile.id) && isAdmin()) |
 const mayApprove = (uid, sub) => headOfSchool(uid) || ((S.depts || []).some(d => d.head === uid && (d.subjects || []).some(n => U0(n) === U0(sub.name))));
 function apprStatus(sub) {
   const r = (S.subjOk || {})[sub.teacher_id + '|' + sub.id];
-  return r && r.status !== 'pending' && mayApprove(r.by, sub) ? r.status : 'pending';
+  if (r && r.status === 'withdrawn' && (r.by === sub.teacher_id || mayApprove(r.by, sub))) return 'withdrawn';
+  return r && ['approved', 'rejected'].includes(r.status) && mayApprove(r.by, sub) ? r.status : 'pending';
 }
-const APPR = { approved: ['ok', 'APPROVED'], rejected: ['warn', 'NOT APPROVED'], pending: ['warn', 'WAITING FOR APPROVAL'] };
+const APPR = { withdrawn: ['warn', 'WITHDRAWN'], approved: ['ok', 'APPROVED'], rejected: ['warn', 'NOT APPROVED'], pending: ['warn', 'WAITING FOR APPROVAL'] };
 PAGE_FN.mysubjects = async () => {
   await loadSchoolData();
   const me = S.profile.id, taught = S.subjects.filter(x => x.teacher_id && S.classes.some(c => c.id === x.class_id));
@@ -2293,7 +2307,7 @@ PAGE_FN.mysubjects = async () => {
   return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
     + (isAdmin() && can('edit_subjects') ? `<div class="card noprint"><h2>School subjects</h2><p class="muted">Write every subject the school offers, separated by commas (for example: MATH, ENG, BIO) or one per line. Teachers choose from this list.</p><textarea id="schoolSubs" rows="12" style="width:100%">${esc(subjectList().join(', '))}</textarea><button class="btn gold" id="saveSubs">Save subjects</button></div>` : '')
     + (role() === 'teacher' ? claimCard() + `<div class="card"><h2>My subjects and classes</h2>${mine.length ? table(mine.map(x => `<tr><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? btn(x, 'pending', 'Ask again', 'ghost') : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`).join('')) : '<p class="muted">Choose a subject and class above.</p>'}</div>` : '')
-    + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
+    + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}${isAdmin() ? ` <button class="btn danger" data-release="${x.id}">Remove</button>` : ''}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-appr]'); if (!b) return;
@@ -4046,7 +4060,7 @@ PAGE_FN.choose = async () => {
   const mine = S.subjects.filter(x => x.teacher_id === me && S.classes.some(c => c.id === x.class_id));
   return head + `<div class="card noprint">${[...groups].map(([cls, l]) => `<h2>${esc(cls)}</h2><div class="chips">${l.map(([v, n]) => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" class="chk-sub" value="${esc(v)}"> ${esc(n)}</label>`).join('')}</div>`).join('') || '<p class="muted">No open subjects. Ask your head teacher to write the school subjects under Teaching Approval.</p>'}
     ${groups.size ? '<button class="btn gold" id="sendChoices" style="width:100%;margin-top:14px">Send request for approval</button>' : ''}</div>`
-    + (mine.length ? `<div class="card"><h2>My requests</h2><div class="tw"><table class="zebra"><tbody>${mine.map(x => { const [k, t] = APPR[apprStatus(x)]; return `<tr><td>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b></td><td><span class="pill ${k}">${t}</span></td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? `<button class="btn ghost" data-appr="${x.id}" data-v="pending">Ask again</button>` : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`; }).join('')}</tbody></table></div></div>` : '');
+    + (mine.length ? `<div class="card"><h2>My requests</h2>${mine.map(x => { const st = apprStatus(x), [k, t] = APPR[st]; return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)"><span>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span><span>${st === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a> ' : st === 'rejected' || st === 'withdrawn' ? `<button class="btn ghost" data-appr="${x.id}" data-v="pending">Ask again</button> ` : ''}<button class="btn danger" data-release="${x.id}">Remove</button></span></div>`; }).join('')}</div>` : '');
 };
 async function claimOne(v, me) {
   let cid, name;
