@@ -2580,7 +2580,7 @@ PAGE_FN.monitor = async () => {
 const hodAddCard = () => `<div class="card noprint"><h2>Add subjects to a class</h2><div class="field"><label>Class</label><select id="hodCls"><option value="">Choose a class</option>${[...S.classes].sort(byClass).map(c => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join('')}</select></div><div class="field"><label>Subjects (separate with commas)</label><input id="hodSubs" placeholder="MATH, ENG, BIO" style="width:100%"></div><button class="btn gold" id="hodAddSub">Add to class</button><h2 style="margin-top:18px">Remove a subject</h2>${[...S.classes].sort(byClass).map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip has-x">${esc(n)}<button data-hodrm="${c.id}" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></span>`).join('') || '<span class="muted">No subjects.</span>'}</div></div>`).join('')}</div>`;
 document.addEventListener('click', e => {
   if (!e.target.closest('#hodAddSub')) return;
-  if (!(S.depts || []).some(isHodOf)) return toast('Only a head of department or the head teacher can add subjects', true);
+  if (!isAdmin()) return toast('Only the head teacher or an administrator can add subjects', true);
   const c = S.classes.find(x => x.id === $('#hodCls').value), add = $('#hodSubs').value.split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
   if (!c || !add.length) return toast('Choose a class and write a subject', true);
   guard(async () => {
@@ -2594,7 +2594,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-hodrm]'); if (!b) return;
-  if (!(S.depts || []).some(isHodOf)) return toast('Only a head of department or the head teacher can remove subjects', true);
+  if (!isAdmin()) return toast('Only the head teacher or an administrator can remove subjects', true);
   guard(async () => {
     await loadSchoolData();
     const c = S.classes.find(x => x.id === b.dataset.hodrm), n = b.dataset.v; if (!c) return;
@@ -2671,7 +2671,7 @@ PAGE_FN.departments = async () => {
     (S.deptErr && (adm || anyHod || role() === 'teacher') ? `<div class="card" style="border:2px solid #b3261e"><b style="color:#b3261e">Department requests could not be loaded</b><p class="muted" style="margin:6px 0 0">${esc(S.deptErr)}</p><p style="margin:6px 0 0">This usually means the database rule for department records has not been added. Ask the administrator to run the department SQL (all three department record types: dept.config, dept.member and dept.request).</p></div>` : '') +
     (anyHod ? (() => { const n = S.depts.filter(isHodOf).reduce((a, d) => a + Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').length, 0); return n ? `<div class="card" style="border:2px solid #c9a227"><b>${n} teacher${n === 1 ? '' : 's'} waiting for your approval</b><p class="muted" style="margin:4px 0 0">Open your department below and press Approve or Disapprove.</p></div>` : ''; })() : '') +
     deptPickCard() +
-    (anyHod && !adm ? hodAddCard() : '') +
+    /* adding and removing class subjects is for administrators only */
     (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes are added by the head teacher. Subjects added by the head teacher or a head of department show in every department.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
     (S.depts.length && (adm || anyHod) && noDept.length ? `<div class="card"><h2>Not in a department yet</h2><div class="dp-sec" style="margin-top:0"><b>Teachers (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div></div>` : '');
