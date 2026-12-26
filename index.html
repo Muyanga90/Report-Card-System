@@ -2379,7 +2379,7 @@ PAGE_FN.mysubjects = async () => {
     .sort((a, b) => (apprStatus(a) === 'pending' ? 0 : 1) - (apprStatus(b) === 'pending' ? 0 : 1));
   const table = rows => `<div class="tw"><table class="zebra"><tbody>${rows}</tbody></table></div>`;
   return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
-    + (isAdmin() ? `<div class="card noprint"><h2>Subjects for each class</h2><p class="muted">Write the subjects each class takes, separated by commas. Heads of departments can also add and remove subjects. Every department chooses from these.</p>${[...S.classes].sort(byClass).map(c => `<label style="display:block;margin:10px 0"><b>${esc(classLabel(c))}</b><input data-offer="${c.id}" value="${esc(classSubs(c).join(', '))}" placeholder="MATH, ENG, BIO" style="width:100%"></label>`).join('') || '<p class="muted">Add your classes first.</p>'}<button class="btn gold" id="saveOffers">Save class subjects</button></div>` : '')
+    
     + (role() === 'teacher' ? claimCard() + `<div class="card"><h2>My subjects and classes</h2>${mine.length ? table(mine.map(x => `<tr><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? btn(x, 'pending', 'Ask again', 'ghost') : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`).join('')) : '<p class="muted">Choose a subject and class above.</p>'}</div>` : '')
     + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}${isAdmin() ? ` <button class="btn danger" data-release="${x.id}">Remove</button>` : ''}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
 };
@@ -2580,10 +2580,11 @@ PAGE_FN.monitor = async () => {
 };
 
 /* a head of department can add and remove the subjects of a class */
-const hodAddCard = () => `<div class="card noprint"><h2>Add subjects to a class</h2><div class="field"><label>Class</label><select id="hodCls"><option value="">Choose a class</option>${[...S.classes].sort(byClass).map(c => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join('')}</select></div><div class="field"><label>Subjects (separate with commas)</label><input id="hodSubs" placeholder="MATH, ENG, BIO" style="width:100%"></div><button class="btn gold" id="hodAddSub">Add to class</button><h2 style="margin-top:18px">Remove a subject</h2>${[...S.classes].sort(byClass).map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip has-x">${esc(n)}<button data-hodrm="${c.id}" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></span>`).join('') || '<span class="muted">No subjects.</span>'}</div></div>`).join('')}</div>`;
+const hodAddCard = () => '';
+const oldHodAddCard = () => `<div class="card noprint"><h2>Add subjects to a class</h2><div class="field"><label>Class</label><select id="hodCls"><option value="">Choose a class</option>${[...S.classes].sort(byClass).map(c => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join('')}</select></div><div class="field"><label>Subjects (separate with commas)</label><input id="hodSubs" placeholder="MATH, ENG, BIO" style="width:100%"></div><button class="btn gold" id="hodAddSub">Add to class</button><h2 style="margin-top:18px">Remove a subject</h2>${[...S.classes].sort(byClass).map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip has-x">${esc(n)}<button data-hodrm="${c.id}" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></span>`).join('') || '<span class="muted">No subjects.</span>'}</div></div>`).join('')}</div>`;
 document.addEventListener('click', e => {
   if (!e.target.closest('#hodAddSub')) return;
-  if (!isAdmin()) return toast('Only the head teacher or an administrator can add subjects', true);
+  if (!isAdmin() && !(S.depts || []).some(isHodOf)) return toast('Only administrators and heads of department can add subjects', true);
   const c = S.classes.find(x => x.id === $('#hodCls').value), add = $('#hodSubs').value.split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
   if (!c || !add.length) return toast('Choose a class and write a subject', true);
   guard(async () => {
@@ -2648,7 +2649,7 @@ function hodOwn(d) {
     return c && classSubs(c).includes(n) ? { c, n, row: S.subjects.find(x => x.class_id === cid && U0(x.name) === n) } : null; }).filter(Boolean)
     .sort((a, b) => byClass(a.c, b.c) || a.n.localeCompare(b.n));
   return `<div class="dp-sec noprint"><b>Subjects I teach · ${esc(staffName(me) || S.profile.full_name || '')}</b>${items.length ? `<div class="chips">${items.map(x => { const t = x.row && x.row.teacher_id, mine = t === me, other = t && !mine;
-    return `<label class="chip cl" style="${other ? 'opacity:.65' : 'cursor:pointer'}"><input type="checkbox" data-own="${esc(x.c.id + '|' + x.n)}" ${mine ? 'checked data-mine' : ''} ${other ? 'disabled' : ''}> ${esc(classLabel(x.c))} · ${esc(x.n)}${other ? ` <small>(${esc(staffName(t) || 'taken')})</small>` : ''}</label>`; }).join('')}</div><button type="button" class="btn gold" data-ownsave="${d.id}">Save my subjects</button>` : '<p class="muted">No class subjects yet. Add one in a class below.</p>'}</div>`;
+    return `<label class="chip cl" style="${other ? 'opacity:.65' : 'cursor:pointer'}"><input type="checkbox" data-own="${esc(x.c.id + '|' + x.n)}" ${mine ? 'checked data-mine' : ''} ${other ? 'disabled' : ''}> ${esc(classLabel(x.c))} · ${esc(x.n)}${other ? ` <small>(${esc(staffName(t) || 'taken')})</small>` : ''}</label>`; }).join('')}</div><button type="button" class="btn gold" data-ownsave="${d.id}">Save my subjects</button>` : '<p class="muted">No class subjects yet. Add them on the Classes page.</p>'}</div>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ownsave]'); if (!b) return;
@@ -2740,7 +2741,7 @@ PAGE_FN.departments = async () => {
     (anyHod ? (() => { const n = S.depts.filter(isHodOf).reduce((a, d) => a + Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').length, 0); return n ? `<div class="card" style="border:2px solid #c9a227"><b>${n} teacher${n === 1 ? '' : 's'} waiting for your approval</b><p class="muted" style="margin:4px 0 0">Open your department below and press Approve or Disapprove.</p></div>` : ''; })() : '') +
     deptPickCard() +
     /* adding and removing class subjects is for administrators only */
-    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes are added by the head teacher. Subjects added by the head teacher or a head of department show in every department.</p></div>` : '') +
+    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes and subjects are added on the Classes page by administrators and heads of department.</p></div>` : '') +
     ((adm || !anyHod ? S.depts : S.depts.filter(isHodOf)).map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
     (S.depts.length && adm && noDept.length ? `<div class="card"><h2>Not in a department yet</h2><div class="dp-sec" style="margin-top:0"><b>Teachers (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div></div>` : '');
 };
@@ -4420,4 +4421,94 @@ PAGE_AFTER.choose = el => {
 })();
 </script>
 <style>.school-tag{flex:1 1 0;min-width:100px;max-width:340px;margin:0;padding:6px 6px;border:1px solid rgba(255,255,255,.25);border-radius:10px;color:#fff;font-weight:700;font-size:13px;line-height:1.25;text-align:center;overflow-wrap:anywhere}</style>
+<style>.row:has(>#newSub),.row:has(>#bNew){display:none!important}</style>
+<script id="one-subject-section">
+(() => {
+  /* classes and subjects are added on the Classes page and nowhere else */
+  const page = PAGE_FN.classes;
+  PAGE_FN.classes = async () => {
+    await loadSchoolData();
+    const html = await page();
+    if (!isAdmin()) return html;
+    return html + `<div class="card noprint"><h2>Subjects for each class</h2><p class="muted">Add a class with “+ Add class” above, then write its subjects here, separated by commas (9 at most). Removing a subject also affects its marks.</p>${[...S.classes].sort(byClass).map(c => `<label style="display:block;margin:10px 0"><b>${esc(classLabel(c))}</b><input data-offer="${c.id}" value="${esc(classSubs(c).join(', '))}" placeholder="MATH, ENG, BIO" style="width:100%"></label>`).join('') || '<p class="muted">Add your classes first.</p>'}<button class="btn gold" id="saveOffers">Save class subjects</button></div>`;
+  };
+})();
+</script>
+<script id="hod-classes">
+(() => {
+  /* classes and subjects: administrators and heads of department only */
+  const amHod = () => role() === 'teacher' && (S.depts || []).some(isHodOf);
+  const shell = renderShell;
+  renderShell = (...a) => {
+    const out = shell(...a);
+    if (role() === 'teacher' && S.school) loadDepts().then(() => {
+      const at = TEACHER_PAGES.indexOf('classes');
+      if (amHod() === (at >= 0)) return;
+      if (at >= 0) TEACHER_PAGES.splice(at, 1); else TEACHER_PAGES.push('classes');
+      renderShell(); route();
+    }).catch(e => console.warn('Departments not loaded', e));
+    return out;
+  };
+  const page = PAGE_FN.classes, after = PAGE_AFTER.classes;
+  PAGE_FN.classes = async () => {
+    await loadDepts();
+    const html = await page();
+    if (!amHod()) return html;
+    return html + `<div class="card noprint"><h2>Add a class or subjects</h2><button class="btn gold" id="hodAddClass" style="width:100%">+ Add class</button>
+      <div class="field" style="margin-top:12px"><label>Class</label><select id="hodCls"><option value="">Choose a class</option>${[...S.classes].sort(byClass).map(c => `<option value="${c.id}">${esc(classLabel(c))} · ${esc(classSubs(c).join(', ') || 'no subjects')}</option>`).join('')}</select></div>
+      <div class="field"><label>New subjects (separate with commas)</label><input id="hodSubs" placeholder="MATH, ENG, BIO" style="width:100%"></div><button class="btn gold" id="hodAddSub" style="width:100%">Add subjects</button></div>`;
+  };
+  PAGE_AFTER.classes = el => {
+    after(el);
+    const b = el.querySelector('#hodAddClass');
+    if (b) b.onclick = () => modal({ title: 'Add class', body: classForm(), onOk: async m => {
+      const d = formData(m); if (!d.name) { toast('Class name is required', true); return false; }
+      await DB.insert('classes', { ...d, form: +d.form, class_teacher_id: d.class_teacher_id || null, school_id: S.school.id });
+      await loadSchoolData(); route();
+    } });
+  };
+})();
+</script>
+<script id="hod-edit-subjects">
+(() => {
+  const amHod = () => role() === 'teacher' && (S.depts || []).some(isHodOf);
+  /* a head may change a subject only if no other department holds it */
+  const mayChange = (c, n) => {
+    if ((S.depts || []).some(d => !isHodOf(d) && inDept(d, c.id, n))) return false;
+    const row = S.subjects.find(x => x.class_id === c.id && U0(x.name) === n);
+    return !row || !row.teacher_id || (S.depts || []).some(d => isHodOf(d) && (inDept(d, c.id, n) || myDepts(row.teacher_id).includes(d.id)));
+  };
+  const page = PAGE_FN.classes, after = PAGE_AFTER.classes;
+  PAGE_FN.classes = async () => {
+    const html = await page();
+    if (!amHod()) return html;
+    return html + `<div class="card noprint"><h2>Edit or delete subjects</h2>${[...S.classes].sort(byClass).map(c => `<div style="margin:10px 0"><b>${esc(classLabel(c))}</b>${classSubs(c).filter(n => mayChange(c, n)).map(n => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span style="flex:1">${esc(n)}</span><button class="btn ghost sm" data-hed="${c.id}" data-v="${esc(n)}">Edit</button><button class="btn danger sm" data-hdel="${c.id}" data-v="${esc(n)}">Delete</button></div>`).join('') || '<p class="muted">No subjects you can change.</p>'}</div>`).join('')}</div>`;
+  };
+  PAGE_AFTER.classes = el => {
+    after(el);
+    el.querySelectorAll('[data-hed],[data-hdel]').forEach(b => b.onclick = () => guard(async () => {
+      await loadSchoolData(); await loadDepts();
+      const del = b.hasAttribute('data-hdel'), c = S.classes.find(x => x.id === (b.dataset.hed || b.dataset.hdel)), old = b.dataset.v;
+      if (!c || !amHod() || !mayChange(c, old)) return toast('That subject belongs to another department', true);
+      const row = S.subjects.find(x => x.class_id === c.id && U0(x.name) === old);
+      if (del) {
+        if (!await confirmBox(`Delete ${esc(old)} from ${esc(classLabel(c))}? ALL marks for this subject in this class, including earlier terms, will be permanently deleted.`, 'Delete subject and marks')) return;
+        await setClassSubs(c, classSubs(c).filter(n => n !== old)); toast(old + ' deleted');
+      } else {
+        const name = U0(prompt('Correct the subject name', old) || '');
+        if (!name || name === old) return;
+        if (classSubs(c).includes(name)) return toast(name + ' is already in this class', true);
+        if (row) await DB.update('class_subjects', row.id, { name });
+        await loadSchoolData();
+        await setClassSubs(c, classSubs(c).map(n => n === old ? name : n).filter((n, i, a) => a.indexOf(n) === i));
+        const key = pickKey(c.id, old);
+        if (S.depts.some(d => (d.picks || []).includes(key))) { S.depts.forEach(d => { if (d.picks) d.picks = d.picks.map(k => k === key ? pickKey(c.id, name) : k); }); await saveDepts(); }
+        toast('Subject renamed. Marks are kept.');
+      }
+      route();
+    }));
+  };
+})();
+</script>
+<style>.pk-x,.row:has(>[data-pkadd]),div:has(>[data-pkadd]){display:none!important}</style>
 </body></html>
