@@ -739,7 +739,8 @@ const MAX_DEPTS = 2;
 const U0 = n => String(n || '').trim().toUpperCase();
 /* only the head of a department may admit its teachers and add its classes */
 const isHodOf = d => !!(d && d.head && S.profile && d.head === S.profile.id);
-const myDepts = tid => ((S.deptMem || {})[tid || (S.profile && S.profile.id)]) || [];
+/* a head of department belongs to that department automatically, with no request */
+const myDepts = tid => { const id = tid || (S.profile && S.profile.id); return [...new Set([...(((S.deptMem || {})[id]) || []), ...(S.depts || []).filter(d => d.head && d.head === id).map(d => d.id)])]; };
 /* a teacher asks to join a department (pending); the head of that department approves or rejects */
 const reqStatus = (tid, did) => (S.deptReq || {})[tid + '|' + did] || '';
 async function saveRequest(tid, did, status) {
@@ -2640,11 +2641,12 @@ document.addEventListener('click', e => {
 });
 /* a head of department gives themselves the classes and subjects they teach; no second approval is needed */
 function hodOwn(d) {
-  const me = S.profile.id, items = (d.picks || []).map(k => { const i = k.indexOf('|'), cid = k.slice(0, i), n = k.slice(i + 1), c = S.classes.find(x => x.id === cid);
+  const me = S.profile.id, open = [...S.classes].flatMap(c => classSubs(c).map(n => pickKey(c.id, n))).filter(k => !S.depts.some(x => x.id !== d.id && (x.picks || []).includes(k))),
+    items = ((d.picks || []).length ? d.picks : open).map(k => { const i = k.indexOf('|'), cid = k.slice(0, i), n = k.slice(i + 1), c = S.classes.find(x => x.id === cid);
     return c && classSubs(c).includes(n) ? { c, n, row: S.subjects.find(x => x.class_id === cid && U0(x.name) === n) } : null; }).filter(Boolean)
     .sort((a, b) => byClass(a.c, b.c) || a.n.localeCompare(b.n));
-  return `<div class="dp-sec noprint"><b>Subjects I teach</b>${items.length ? `<div class="chips">${items.map(x => { const t = x.row && x.row.teacher_id, mine = t === me, other = t && !mine;
-    return `<label class="chip cl" style="${other ? 'opacity:.65' : 'cursor:pointer'}"><input type="checkbox" data-own="${esc(x.c.id + '|' + x.n)}" ${mine ? 'checked data-mine' : ''} ${other ? 'disabled' : ''}> ${esc(classLabel(x.c))} · ${esc(x.n)}${other ? ` <small>(${esc(staffName(t) || 'taken')})</small>` : ''}</label>`; }).join('')}</div><button type="button" class="btn gold" data-ownsave="${d.id}">Save my subjects</button>` : '<p class="muted">First tick this department\'s subjects below and press Save department subjects.</p>'}</div>`;
+  return `<div class="dp-sec noprint"><b>Subjects I teach · ${esc(staffName(me) || S.profile.full_name || '')}</b>${items.length ? `<div class="chips">${items.map(x => { const t = x.row && x.row.teacher_id, mine = t === me, other = t && !mine;
+    return `<label class="chip cl" style="${other ? 'opacity:.65' : 'cursor:pointer'}"><input type="checkbox" data-own="${esc(x.c.id + '|' + x.n)}" ${mine ? 'checked data-mine' : ''} ${other ? 'disabled' : ''}> ${esc(classLabel(x.c))} · ${esc(x.n)}${other ? ` <small>(${esc(staffName(t) || 'taken')})</small>` : ''}</label>`; }).join('')}</div><button type="button" class="btn gold" data-ownsave="${d.id}">Save my subjects</button>` : '<p class="muted">No class subjects yet. Add one in a class below.</p>'}</div>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ownsave]'); if (!b) return;
@@ -2660,7 +2662,9 @@ document.addEventListener('click', e => {
     for (const k of add) { await loadSchoolData(); const r = find(k), i = k.indexOf('|');
       if (!await claimOne(r ? 'e:' + r.id : 'n:' + k.slice(0, i) + ':' + k.slice(i + 1), me)) { failed++; continue; }
       await DB.insert('audit_log', { user_id: me, school_id: S.school.id, action: 'subj.approval', detail: JSON.stringify({ teacher_id: me, cs_id: find(k).id, status: 'approved' }), at: new Date(Date.now() + 1).toISOString() }); }
-    await loadSchoolData();
+    await loadSchoolData(); await loadDepts();
+    const now = S.depts.find(x => x.id === d.id), mine = add.map(k => { const i = k.indexOf('|'); return pickKey(k.slice(0, i), k.slice(i + 1)); }).filter(k => { const r = find(k); return r && r.teacher_id === me; });
+    if (mine.some(k => !(now.picks || []).includes(k))) { now.picks = [...new Set([...(now.picks || []), ...mine])]; await saveDepts(); }
     toast(failed ? `Saved, but ${failed} could not be changed (taken, class full or refused by the database)` : 'Your subjects are saved', !!failed); route();
   });
 });
@@ -2714,7 +2718,7 @@ PAGE_FN.departments = async () => {
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
-    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod && p.id !== d.head ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
     ${deptApproval(d)}
