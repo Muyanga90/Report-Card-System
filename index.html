@@ -2360,6 +2360,8 @@ async function loadApprovals() {
 const headOfSchool = uid => (uid === (S.profile && S.profile.id) && isAdmin()) || (S.staff || []).some(p => p.id === uid && (p.role === 'school_admin' || p.role === 'super_admin'));
 /* head of the subject's department (their own subjects included) or the head teacher */
 const mayApprove = (uid, sub) => headOfSchool(uid) || ((S.depts || []).some(d => d.head === uid && (myDepts(sub.teacher_id).includes(d.id) || (sub.teacher_id === uid && inDept(d, sub.class_id, sub.name)))));
+/* a head of department decides only on subjects ticked for their own department */
+const mayDecide = (uid, sub) => headOfSchool(uid) || (S.depts || []).some(d => d.head === uid && inDept(d, sub.class_id, sub.name));
 function apprStatus(sub) {
   const r = (S.subjOk || {})[sub.teacher_id + '|' + sub.id];
   if (r && r.status === 'withdrawn' && (r.by === sub.teacher_id || mayApprove(r.by, sub))) return 'withdrawn';
@@ -2373,7 +2375,7 @@ PAGE_FN.mysubjects = async () => {
   const label = x => `${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b>`;
   const pill = x => { const [k, t] = APPR[apprStatus(x)]; return `<span class="pill ${k}">${t}</span>`; };
   const btn = (x, v, t, cls) => `<button class="btn ${cls}" data-appr="${x.id}" data-v="${v}">${t}</button>`;
-  const mine = taught.filter(x => x.teacher_id === me), others = taught.filter(x => x.teacher_id !== me && mayApprove(me, x))
+  const mine = taught.filter(x => x.teacher_id === me), others = taught.filter(x => x.teacher_id !== me && mayDecide(me, x))
     .sort((a, b) => (apprStatus(a) === 'pending' ? 0 : 1) - (apprStatus(b) === 'pending' ? 0 : 1));
   const table = rows => `<div class="tw"><table class="zebra"><tbody>${rows}</tbody></table></div>`;
   return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
@@ -2385,9 +2387,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-appr]'); if (!b) return;
   const x = S.subjects.find(y => y.id === b.dataset.appr); if (!x) return;
   const v = b.dataset.v, me = S.profile.id;
-  if (v === 'pending' ? x.teacher_id !== me : !mayApprove(me, x)) return toast('You cannot approve this subject', true);
+  if (v === 'pending' ? x.teacher_id !== me : !mayDecide(me, x)) return toast('You cannot approve this subject', true);
   guard(async () => {
-    const tid = x.teacher_id, out = v !== 'rejected' ? [] : (S.depts || []).filter(d => myDepts(tid).includes(d.id) && (b.dataset.dept ? d.id === b.dataset.dept : d.head === me));
+    const tid = x.teacher_id, out = v !== 'rejected' ? [] : (S.depts || []).filter(d => myDepts(tid).includes(d.id) && (b.dataset.dept ? d.id === b.dataset.dept : d.head === me && inDept(d, x.class_id, x.name)));
     if (v === 'rejected') {
       if (!await confirmBox(`Disapprove ${x.name}?${out.length ? ` The teacher will also be removed from ${out.map(d => d.name).join(' and ')}.` : ''}`, 'Disapprove')) return;
       await releaseSubject(x.id);
@@ -2409,9 +2411,9 @@ document.addEventListener('click', e => {
 function deptApproval(d) {
   if (!isHodOf(d) && !isAdmin()) return '';
   const me = S.profile.id;
-  const list = S.subjects.filter(x => x.teacher_id && myDepts(x.teacher_id).includes(d.id) && S.classes.some(c => c.id === x.class_id));
+  const list = S.subjects.filter(x => x.teacher_id && myDepts(x.teacher_id).includes(d.id) && inDept(d, x.class_id, x.name) && S.classes.some(c => c.id === x.class_id));
   return `<div class="dp-sec noprint"><b>Approve teaching subjects and classes</b>${list.length ? list.map(x => { const [k, t] = APPR[apprStatus(x)];
-    return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(staffName(x.teacher_id) || 'Teacher')} · ${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span>${mayApprove(me, x)
+    return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(staffName(x.teacher_id) || 'Teacher')} · ${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span>${mayDecide(me, x)
       ? `<span><button class="btn gold" data-appr="${x.id}" data-v="approved">Approve</button> <button class="btn danger" data-appr="${x.id}" data-v="rejected" data-dept="${d.id}">Disapprove</button></span>` : '<span class="muted">The head teacher approves this one.</span>'}</div>`; }).join('') : '<p class="muted">No teacher in this department has chosen a subject yet.</p>'}</div>`;
 }
 
@@ -2698,7 +2700,9 @@ PAGE_FN.departments = async () => {
   const clsAll = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
   const A = assignments(), teachers = S.staff.filter(p => p.active && p.role === 'teacher'), tn = p => p.full_name || p.email;
   const dName = id => (S.depts.find(x => x.id === id) || {}).name;
-  const dl = p => myDepts(p.id).map(dName).filter(Boolean).join(', ');
+  /* the head teacher sees every department; a head of department sees only their own */
+  const seen = id => isAdmin() || S.depts.some(d => d.id === id && isHodOf(d));
+  const dl = p => myDepts(p.id).filter(seen).map(dName).filter(Boolean).join(', ');
   const other = (v, me) => S.depts.find(d => d.id !== me && d.subjects.includes(v));
   const anyHod = S.depts.some(isHodOf);
   const card = d => {
@@ -2708,21 +2712,21 @@ PAGE_FN.departments = async () => {
     const pend = Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').map(k => k.split('|')[0]).filter(id => !mem.some(p => p.id === id)).map(id => S.staff.find(p => p.id === id) || { id, full_name: 'A teacher (' + id.slice(0, 6) + ')' });
     const canDecide = hod || adm, headP = d.head ? S.staff.find(x => x.id === d.head) : null;
     const meId = S.profile && S.profile.id, myState = role() === 'teacher' ? (myDepts(meId).includes(d.id) ? 'member' : reqStatus(meId, d.id)) : '';
-    const rows = mem.length ? A.filter(x => mem.some(p => p.id === x.s.teacher_id)).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
+    const rows = mem.length ? A.filter(x => mem.some(p => p.id === x.s.teacher_id) && inDept(d, x.c.id, x.s.name)).sort((a, b) => U(a.s.name).localeCompare(U(b.s.name)) || a.c.form - b.c.form) : [];
     const subOpts = allSubs.filter(n => !d.subjects.includes(n)).map(n => { const o = other(n, d.id); return [n, n + (o ? ' (now in ' + o.name + ')' : '')]; });
     const clsOpts = clsAll.filter(c => !d.classes.includes(c.id)).map(c => [c.id, classLabel(c)]);
-    const memOpts = teachers.filter(p => !mem.includes(p) && myDepts(p.id).length < MAX_DEPTS).map(p => [p.id, tn(p) + (myDepts(p.id).length ? ' (also in ' + myDepts(p.id).map(dName).filter(Boolean).join(', ') + ')' : '')]);
+    const memOpts = teachers.filter(p => !mem.includes(p) && myDepts(p.id).length < MAX_DEPTS).map(p => [p.id, tn(p) + (dl(p) ? ' (also in ' + dl(p) + ')' : '')]);
     const tOpts = cur => optList(mem.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]).concat(cur && !mem.some(p => p.id === cur) ? [[cur, (staffName(cur) || 'Teacher') + ' (not in this department)']] : []), cur, '— none —');
     const aCls = d.classes.length ? cls : clsAll;
     return `<div class="card dp" data-d="${d.id}">
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
-    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod && p.id !== d.head ? ` <button class="btn danger sm" data-act="rmmem" data-v="${p.id}" aria-label="Revoke ${esc(tn(p))}">Revoke</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip">${esc(tn(p))}${myDepts(p.id).filter(seen).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod && p.id !== d.head ? ` <button class="btn danger sm" data-act="rmmem" data-v="${p.id}" aria-label="Revoke ${esc(tn(p))}">Revoke</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
     ${deptApproval(d)}
-    ${hod || adm ? `<div class="dp-sec"><b>Requests to join this department</b>${!d.head && adm ? '<p class="muted" style="margin:4px 0">No head of department has been chosen yet. Choose one above so they can decide, or approve here as head teacher.</p>' : (adm && !hod && pend.length ? `<p class="muted" style="margin:4px 0">${esc(headP ? tn(headP) : 'The head of department')} or you can decide.</p>` : '')}${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span>${canDecide ? `<button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Disapprove</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
+    ${hod || adm ? `<div class="dp-sec"><b>Requests to join this department</b>${!d.head && adm ? '<p class="muted" style="margin:4px 0">No head of department has been chosen yet. Choose one above so they can decide, or approve here as head teacher.</p>' : (adm && !hod && pend.length ? `<p class="muted" style="margin:4px 0">${esc(headP ? tn(headP) : 'The head of department')} or you can decide.</p>` : '')}${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${dl(p) ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span>${canDecide ? `<button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Disapprove</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
     ${hod ? hodOwn(d) : ''}
     ${deptPicks(d, hod || adm)}
     <div class="dp-sec"><b>Subject allocations</b>
@@ -2737,8 +2741,8 @@ PAGE_FN.departments = async () => {
     deptPickCard() +
     /* adding and removing class subjects is for administrators only */
     (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes are added by the head teacher. Subjects added by the head teacher or a head of department show in every department.</p></div>` : '') +
-    (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
-    (S.depts.length && (adm || anyHod) && noDept.length ? `<div class="card"><h2>Not in a department yet</h2><div class="dp-sec" style="margin-top:0"><b>Teachers (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div></div>` : '');
+    ((adm || !anyHod ? S.depts : S.depts.filter(isHodOf)).map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
+    (S.depts.length && adm && noDept.length ? `<div class="card"><h2>Not in a department yet</h2><div class="dp-sec" style="margin-top:0"><b>Teachers (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div></div>` : '');
 };
 PAGE_AFTER.departments = el => {
   if (!isAdmin() && !S.depts.some(isHodOf) && role() !== 'teacher') return;
@@ -2760,7 +2764,7 @@ PAGE_AFTER.departments = el => {
   el.addEventListener('change', e => {
     const inDp = e.target.closest('.dp'), mine = inDp && isHodOf(dOf(e.target));
     if (!isAdmin() && !mine) return;
-    const h = e.target.closest('[data-act="hod"]'); if (h && el.contains(h)) { const d = dOf(h); if (d) { d.head = h.value; commit('Head of department saved'); } return; }
+    const h = e.target.closest('[data-act="hod"]'); if (h && el.contains(h)) { if (!isAdmin()) return toast('Only the head teacher chooses heads of department', true); const d = dOf(h); if (d) { d.head = h.value; commit('Head of department saved'); } return; }
     const t = e.target.closest('[data-act="alloc-t"]'); if (t && el.contains(t) && (ed || mine)) { const sid = t.closest('tr').dataset.sid; run(t.value ? 'Teacher allocated' : 'Allocation removed', async () => { await DB.update('class_subjects', sid, { teacher_id: t.value || null }); await loadSchoolData(); }); }
   });
   el.addEventListener('click', async e => {
@@ -4308,4 +4312,42 @@ PAGE_AFTER.choose = el => {
 };
 </script>
 <style>.pick3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;text-align:left}.pick3 select{width:100%;padding-left:6px;padding-right:2px}</style>
+<script id="deputy-notices">
+(() => {
+  const at = PAGES.findIndex(p => p.k === 'departments');
+  PAGES.splice(at + 1, 0, { k: 'notices', t: 'Announcements', i: 'list', r: ['super_admin', 'school_admin', 'teacher'] });
+  TEACHER_PAGES.push('notices');
+  /* every row carries the school id, so each school sees only its own */
+  const rows = async action => (await DB.select('audit_log', { school_id: S.school.id, action })).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const data = a => { try { return JSON.parse(a.detail) || {}; } catch { return {}; } };
+  const add = (action, obj) => DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action, detail: JSON.stringify(obj), at: new Date().toISOString() });
+  let deputy = '', missing = [];
+
+  PAGE_FN.notices = async () => {
+    await loadSchoolData();
+    const [dep, posts] = await Promise.all([rows('school.deputy'), rows('school.notice')]);
+    deputy = dep.length ? data(dep[dep.length - 1]).teacher_id || '' : '';
+    const isDep = deputy === S.profile.id, oversee = isDep || isAdmin();
+    let html = pageHead('Announcements', `${esc(S.school.name)} only. All teachers and heads of department can read these.`);
+    if (isAdmin()) html += `<div class="card noprint"><h2>Deputy head teacher</h2><select id="depSel" style="width:100%"><option value="">— choose the deputy —</option>${S.staff.filter(p => p.active && (p.role === 'teacher' || p.role === 'school_admin')).map(p => `<option value="${p.id}" ${p.id === deputy ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}</select></div>`;
+    if (oversee) {
+      await loadLocks(); await loadDepts(); await loadAllResults();
+      missing = assignments().filter(x => x.done < x.total).map(x => ({ dept: (S.depts || []).filter(d => inDept(d, x.c.id, x.s.name)).map(d => d.name).join(', ') || 'No department', who: staffName(x.s.teacher_id) || 'No teacher', what: `${classLabel(x.c)} ${x.s.name}`, n: x.total - x.done })).sort((a, b) => a.dept.localeCompare(b.dept) || a.who.localeCompare(b.who));
+      html += ctxBar({ noClass: true }) + `<div class="card"><h2>Marks not yet entered</h2>${missing.length ? `<div class="tw"><table class="zebra"><thead><tr><th>DEPARTMENT</th><th>TEACHER</th><th>CLASS / SUBJECT</th><th class="n">MISSING</th></tr></thead><tbody>${missing.map(m => `<tr><td>${esc(m.dept)}</td><td>${esc(m.who)}</td><td>${esc(m.what)}</td><td class="n">${m.n}</td></tr>`).join('')}</tbody></table></div><button class="btn ghost noprint" id="fillRem" style="width:100%;margin-top:10px">Write a reminder from this list</button>` : '<p class="muted">Nothing is missing for the subjects set up.</p>'}</div>
+      <div class="card noprint"><h2>Post an announcement</h2><textarea id="noteText" rows="6" maxlength="3000" style="width:100%"></textarea><button class="btn gold" id="notePost" style="width:100%;margin-top:8px">Post</button></div>`;
+    }
+    return html + `<div class="card"><h2>Notice board</h2>${posts.length ? posts.slice(-30).reverse().map(p => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><small class="muted">${esc(staffName(p.user_id) || 'School leadership')} · ${esc(new Date(p.at).toLocaleString())}</small><div style="white-space:pre-wrap">${esc(data(p).text || '')}</div></div>`).join('') : '<p class="muted">No announcements yet.</p>'}</div>`;
+  };
+  PAGE_AFTER.notices = el => {
+    const sel = el.querySelector('#depSel'), box = el.querySelector('#noteText'), fill = el.querySelector('#fillRem'), post = el.querySelector('#notePost');
+    if (sel) sel.onchange = () => guard(async () => { if (!isAdmin()) return; await add('school.deputy', { v: 1, teacher_id: sel.value }); toast('Deputy head teacher saved'); route(); });
+    if (fill) fill.onclick = () => { box.value = (`Please enter your marks for Term ${S.ctx.term}, ${S.ctx.year}:\n` + missing.map(m => `${m.who}: ${m.what} (${m.n} missing)`).join('\n')).slice(0, 3000); box.focus(); };
+    if (post) post.onclick = () => guard(async () => {
+      const text = box.value.trim(); if (!text) return toast('Write the announcement first', true);
+      if (deputy !== S.profile.id && !isAdmin()) return toast('Only the deputy or head teacher can post', true);
+      await add('school.notice', { v: 1, text }); toast('Posted'); route();
+    });
+  };
+})();
+</script>
 </body></html>
