@@ -2718,7 +2718,7 @@ PAGE_FN.departments = async () => {
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
     <div class="dp-sec"><b>Head of department</b>${adm ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
-    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip ${hod ? 'has-x' : ''}">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod && p.id !== d.head ? `<button data-act="rmmem" data-v="${p.id}" aria-label="Remove ${esc(tn(p))}">×</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
+    <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip">${esc(tn(p))}${myDepts(p.id).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${hod && p.id !== d.head ? ` <button class="btn danger sm" data-act="rmmem" data-v="${p.id}" aria-label="Revoke ${esc(tn(p))}">Revoke</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head of department can also add or remove teachers here.</span>'}</div>
     ${hod ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
     ${deptApproval(d)}
@@ -2783,7 +2783,15 @@ PAGE_AFTER.departments = el => {
     if (act === 'addmem') { const tid = pick('mem'); if (!tid) return toast('Choose a teacher first', true); const cur = myDepts(tid); if (cur.length >= MAX_DEPTS) return toast(`That teacher is already in ${MAX_DEPTS} departments`, true); return run('Teacher added to ' + d.name, () => saveMember(tid, [...cur, d.id])); }
     if (act === 'approve') { const tid = b.dataset.v, cur = myDepts(tid); if (!cur.includes(d.id) && cur.length >= MAX_DEPTS) return toast(`That teacher already belongs to ${MAX_DEPTS} departments`, true); return run('Teacher approved', async () => { if (!cur.includes(d.id)) await saveMember(tid, [...cur, d.id]); await saveRequest(tid, d.id, 'approved'); }); }
     if (act === 'reject') { const tid = b.dataset.v; if (!await confirmBox('Disapprove this request? Do this if the teacher does not belong to this department.', 'Disapprove')) return; return run('Request rejected', () => saveRequest(tid, d.id, 'rejected')); }
-    if (act === 'rmmem') { const tid = b.dataset.v; return run('Teacher removed from ' + d.name, () => saveMember(tid, myDepts(tid).filter(x => x !== d.id))); }
+    if (act === 'rmmem') { const tid = b.dataset.v;
+      if (!await confirmBox(`Revoke this teacher from ${d.name}? They can then select a department again. Their classes and subjects in this department are removed. Marks already entered are kept.`, 'Revoke')) return;
+      return run('Revoked. The teacher can now select again.', async () => {
+        await loadDepts(); await loadSchoolData();
+        const keep = myDepts(tid).filter(x => x !== d.id), others = S.depts.filter(x => keep.includes(x.id));
+        const out = S.subjects.filter(x => x.teacher_id === tid && inDept(d, x.class_id, x.name) && !others.some(o => inDept(o, x.class_id, x.name)));
+        for (const x of out) await DB.update('class_subjects', x.id, { teacher_id: null });
+        await saveMember(tid, keep); await saveRequest(tid, d.id, 'revoked'); await loadSchoolData();
+      }); }
     if (act === 'addsub' || act === 'addcls') {
       const kind = act === 'addsub' ? 'subjects' : 'classes', v = act === 'addsub' ? (U(pick('newsub')) || pick('sub')) : pick('cls');
       if (act === 'addsub' && !isAdmin() && S.depts.some(x => x !== d && x.subjects.includes(v))) return toast('That subject belongs to another department', true);
@@ -3063,7 +3071,7 @@ async function payNotice() {
 setInterval(() => { if (!document.hidden) payNotice(); }, 180000);
 /* the "My departments" card goes away by itself once the head of department approves */
 setInterval(async () => {
-  if (document.hidden || !S.profile || role() !== 'teacher' || !document.getElementById('myDeptBox')) return;
+  if (document.hidden || !S.profile || role() !== 'teacher' || !document.querySelector('#myDeptBox, #deptWait')) return;
   try { const had = myDepts().length; await loadDepts(); if (myDepts().length > had) { toast('Your department has been approved'); route(); } } catch { }
 }, 60000);
 /* ---- banner text size: the super admin presses A- / A+, everyone sees the chosen size ---- */
@@ -4249,9 +4257,9 @@ body.phone .page .card .lc,body.phone .page .card .tw{text-align:left}
 })();
 /* teacher ticks every class and subject, then sends one request for approval */
 PAGE_FN.choose = async () => {
-  await loadLocks(); await loadSchoolData();
+  await loadLocks(); await loadDepts(); await loadSchoolData();
   const sc = deptScope(), head = pageHead('Choose My Subjects', 'Tick the subjects you teach in each class, then press Save. Untick a wrong one and press Save again.');
-  if (sc && !sc.length) return head + deptPickCard();
+  if (sc && !sc.length) return pageHead('Choose My Subjects', 'This page opens after you have been approved.') + '<div class="card noprint" id="deptWait"><p>Your head of department has not approved you yet. Once approved, you can choose your classes and subjects here.</p></div>';
   const second = '';
   const me = S.profile.id, groups = new Map();
   claimChoices('').forEach(o => { const [cls, sub] = o.t.split(' — '); (groups.get(cls) || groups.set(cls, []).get(cls)).push([o.v, sub]); });
