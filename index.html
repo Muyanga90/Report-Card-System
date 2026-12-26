@@ -727,11 +727,11 @@ const PAGE_PERM = { transfers: 'transfers', admin: 'manage_users' };
 const can = k => { if (isSuper()) return true; if (role() !== 'school_admin') return false; const u = PERMS[S.profile.id]; return u && k in u ? !!u[k] : !!DEFAULT_PERMS[k]; };
 const scaleArr = () => (S.scale.length ? S.scale.map(s => ({ ...s, grade: +s.grade, min_mark: +s.min_mark })).sort((a, b) => a.grade - b.grade) : DEFAULT_SCALE);
 const curClass = () => S.classes.find(c => c.id === S.ctx.classId) || null;
-const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid).sort((a, b) => a.position - b.position);
+const subjectsOf = cid => S.subjects.filter(s => s.class_id === cid && !((S.hidden || {})[cid] || []).includes(String(s.name || '').trim().toUpperCase())).sort((a, b) => a.position - b.position);
 const learnersOf = cid => S.learners.filter(l => l.class_id === cid && l.status !== 'TRANSFERRED').sort((a, b) => nameOrder(fullName(a), fullName(b))).map((l, i) => ({ ...l, sn: i + 1 }));
 const nameOrder = new Intl.Collator().compare;
 const subjectList = () => { const l = [...new Set(((S.school && S.school.subject_list) || []).flatMap(x => String(x || '').split(/[,;\n]+/)).map(x => x.trim().toUpperCase()).filter(Boolean))]; return l.length ? l : (isPrimarySchool() ? PRIMARY_SUBJECTS.map(x => x.toUpperCase()) : l); };
-const listed = n => !subjectList().length || subjectList().includes(String(n || '').trim().toUpperCase());
+const listed = n => { const u = String(n || '').trim().toUpperCase(); return !subjectList().length || subjectList().includes(u) || Object.values(S.offer || {}).some(l => l.includes(u)); };
 const subjectOpts = cur => '<option value="">– select subject –</option>' + [...new Set([...subjectList(), ...(cur ? [cur] : [])])].map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const mySubjectsList = () => { const m = S.subjects.filter(s => s.teacher_id === (S.profile && S.profile.id) && S.classes.some(c => c.id === s.class_id)); return m.length ? `<p class="muted" style="margin:0 0 6px">Your subjects:</p><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${m.map(s => `<span class="pill ok">${esc(classLabel(S.classes.find(c => c.id === s.class_id)))} — ${esc(s.name)} <a href="#" data-release="${s.id}" title="Remove from my subjects" style="margin-left:6px">✕</a></span>`).join('')}</div>` : ''; };
 /* ---- departments: teacher membership (max 2) and department-restricted subject claiming ---- */
@@ -756,7 +756,7 @@ const deptScope = () => role() === 'teacher' && (S.depts || []).length ? S.depts
 const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const mine = myDepts(); if (mine.length >= MAX_DEPTS) return '';
   return `<div class="card noprint"><h2>My departments</h2><p class="muted" style="margin-top:0">Tick the department you belong to and send your request. The head of that department must approve it before you can choose classes. You can belong to a maximum of two departments, and you should tick two only if you really belong to both (for example Mathematics and Social Sciences).</p><div class="chips" id="myDeptBox">${ds.map(d => { const rs = reqStatus(S.profile.id, d.id), st = mine.includes(d.id) ? 'approved' : (rs === 'approved' ? '' : rs), note = st === 'approved' ? ' ✓ approved' : st === 'pending' ? ' · waiting for approval' : st === 'rejected' ? ' · not approved by the head of department' : ''; return `<label class="chip cl" style="cursor:pointer"><input type="checkbox" data-dpk="${d.id}" ${st === 'approved' || st === 'pending' ? 'checked' : ''}> ${esc(d.name)}<small>${note}</small></label>`; }).join('')}</div><div class="row" style="margin-top:10px"><button class="btn gold" id="myDeptSave">Send request</button></div></div>`; };
 /* the subjects of a class come from the head teacher's list; classes not yet listed keep the ones already set up */
-const classSubs = c => { const set = (S.offer || {})[c.id]; return [...new Set((set && set.length ? set : S.subjects.filter(x => x.class_id === c.id).map(x => x.name)).map(U0).filter(Boolean))]; };
+const classSubs = c => { const set = (S.offer || {})[c.id]; return [...new Set((set ? set : S.subjects.filter(x => x.class_id === c.id).map(x => x.name)).map(U0).filter(Boolean))]; };
 const allSubNames = () => [...new Set(S.classes.flatMap(classSubs))].sort();
 const claimChoices = did => { const out = [];
   [...S.classes].sort(byClass).forEach(c => { const have = S.subjects.filter(x => x.class_id === c.id), used = new Set(have.map(x => x.position)); let free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !used.has(n));
@@ -1996,13 +1996,16 @@ PAGE_AFTER.staff = el => {
     const base = subjectList().length ? subjectList() : [...new Set(S.subjects.map(q => U(q.name)).filter(Boolean))];
     if (!base.includes(nm)) { const list = [...base, nm]; await DB.update('schools', S.school.id, { subject_list: list }); S.school.subject_list = list; }
     await DB.upsert('class_subjects', { school_id: S.school.id, class_id: c.id, position: pos, name: nm, teacher_id: $('#bTeach', el).value || null }, 'class_id,position');
+    if ((S.offer || {})[c.id]) await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'class.subjects', detail: JSON.stringify({ class_id: c.id, subjects: [...new Set([...classSubs(c), U0(nm)])] }), at: new Date().toISOString() });
     await loadSchoolData(); toast('Subject added to ' + classLabel(c)); route();
   });
   const collect = () => [...Array(9)].map((_, i) => ({ position: i + 1, name: ($(`[data-sn="${i + 1}"]`, el).value || '').trim(), teacher_id: $(`[data-st="${i + 1}"]`, el).value || null }));
   const writeSubs = async (cid, list) => {
     const have = S.subjects.filter(s => s.class_id === cid);
     for (const s of list) { const ex = have.find(h => h.position === s.position);
-      if (!s.name) { if (ex) await DB.remove('class_subjects', ex.id); } else await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: s.position, name: s.name, teacher_id: s.teacher_id }, 'class_id,position'); }
+      if (!s.name) { if (ex && !((S.hidden || {})[cid] || []).includes(U0(ex.name))) await DB.remove('class_subjects', ex.id); } else await DB.upsert('class_subjects', { school_id: S.school.id, class_id: cid, position: s.position, name: s.name, teacher_id: s.teacher_id }, 'class_id,position'); }
+    const c = S.classes.find(x => x.id === cid), typed = list.map(x => U0(x.name)).filter(Boolean);
+    if (c && (S.offer || {})[cid] && typed.join() !== classSubs(c).join()) { await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'class.subjects', detail: JSON.stringify({ class_id: cid, subjects: typed, removed: classSubs(c).filter(n => !typed.includes(n)) }), at: new Date().toISOString() }); await loadOffers(); }
   };
   sv.onclick = () => guard(async () => {
     const names = collect().map(x => x.name).filter(Boolean);
@@ -2283,11 +2286,40 @@ async function releaseSubject(id) {
   await loadApprovals(); return false;
 }
 /* the subjects each class offers, as set by the administrator (newest entry wins) */
+async function setClassSubs(c, list) {
+  const removed = classSubs(c).filter(n => !list.includes(n));
+  await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'class.subjects', detail: JSON.stringify({ class_id: c.id, subjects: list, removed }), at: new Date().toISOString() });
+  await loadOffers();
+  if (classSubs(c).join() !== list.join()) throw new Error('The subjects were not saved. Please tell your head teacher.');
+  return syncClassRows(c);
+}
+/* gives every listed subject its place on the report form; returns the ones that found no room */
+async function syncClassRows(c) {
+  const read = async () => (await DB.select('class_subjects', { school_id: S.school.id })).filter(x => x.class_id === c.id);
+  let rows = await read(); const hidden = (S.hidden || {})[c.id] || [], noRoom = [];
+  const stuck = [];
+  for (const r of rows.filter(x => hidden.includes(U0(x.name)))) {
+    /* a removed subject loses its marks for every term, then its place on the report form */
+    try { await purgeSub('results', r.id); await purgeSub('assessment_marks', r.id); await DB.remove('class_subjects', r.id); } catch (e) { console.warn('Subject not deleted', e); }
+    if ((await read()).some(x => x.id === r.id)) { stuck.push(r.name); if (r.teacher_id) { S.subjects = await DB.select('class_subjects', { school_id: S.school.id }); await releaseSubject(r.id); } }
+  }
+  if (stuck.length) toast('Marks could not be fully deleted for ' + stuck.join(', ') + '. Ask the head teacher to press Save class subjects.', true);
+  rows = await read();
+  for (const n of classSubs(c)) {
+    if (rows.some(x => U0(x.name) === n)) continue;
+    const pos = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(p => !rows.some(x => x.position === p));
+    if (!pos) { noRoom.push(n); continue; }
+    await DB.upsert('class_subjects', { school_id: S.school.id, class_id: c.id, position: pos, name: n, teacher_id: null }, 'class_id,position');
+    rows = await read();
+  }
+  S.subjects = await DB.select('class_subjects', { school_id: S.school.id });
+  return noRoom;
+}
 const byClass = (a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
 async function loadOffers() {
   let rows = []; try { rows = await DB.select('audit_log', { school_id: S.school.id, action: 'class.subjects' }); } catch (e) { console.warn('Class subjects not loaded', e); }
-  S.offer = {};
-  rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { if (!headOfSchool(x.user_id)) return; try { const j = JSON.parse(x.detail); S.offer[j.class_id] = j.subjects; } catch { } });
+  S.offer = {}; S.hidden = {};
+  rows.sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(x => { const head = headOfSchool(x.user_id); if (!head && !(S.depts || []).some(d => d.head === x.user_id)) return; try { const j = JSON.parse(x.detail); S.offer[j.class_id] = j.subjects; S.hidden[j.class_id] = [...new Set([...(S.hidden[j.class_id] || []), ...(j.removed || [])])].filter(n => !j.subjects.includes(n)); } catch { } });
 }
 document.addEventListener('click', e => {
   if (!e.target.closest('#saveOffers')) return;
@@ -2295,16 +2327,19 @@ document.addEventListener('click', e => {
   const changes = []; let tooMany = null;
   document.querySelectorAll('[data-offer]').forEach(box => {
     const id = box.dataset.offer, list = [...new Set(box.value.split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
-    if (new Set([...list, ...S.subjects.filter(x => x.class_id === id).map(x => x.name.trim().toUpperCase())]).size > 9) tooMany = S.classes.find(c => c.id === id);
+    if (list.length > 9) tooMany = S.classes.find(c => c.id === id);
     if (list.join() !== classSubs(S.classes.find(c => c.id === id)).join()) changes.push([id, list]);
   });
-  if (tooMany) return toast(`${classLabel(tooMany)} would have more than 9 subjects, counting ones already set up. Remove old ones in the class set-up first.`, true);
-  if (!changes.length) return toast('Nothing changed');
+  if (tooMany) return toast(`${classLabel(tooMany)} has more than 9 subjects. The system allows 9 per class.`, true);
   guard(async () => {
     const all = [...new Set([...subjectList(), ...changes.flatMap(c => c[1])])];
     if (all.length > subjectList().length) { await DB.update('schools', S.school.id, { subject_list: all }); S.school.subject_list = all; }
-    for (const [class_id, subjects] of changes) await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'class.subjects', detail: JSON.stringify({ class_id, subjects }), at: new Date().toISOString() });
-    toast(`Subjects saved for ${changes.length} class(es)`); route();
+    await loadSchoolData();
+    const doomed = S.classes.flatMap(c => { const ch = changes.find(x => x[0] === c.id), gone = [...((S.hidden || {})[c.id] || []).filter(n => !ch || !ch[1].includes(n)), ...(ch ? classSubs(c).filter(n => !ch[1].includes(n)) : [])]; return S.subjects.filter(x => x.class_id === c.id && gone.includes(U0(x.name))).map(x => classLabel(c) + ' ' + x.name); });
+    if (doomed.length && !await confirmBox(`These subjects are removed: ${esc(doomed.join(', '))}. ALL their marks, including earlier terms, will be permanently deleted.`, 'Delete subjects and marks')) return;
+    const full = [];
+    for (const c of [...S.classes]) { const ch = changes.find(x => x[0] === c.id), left = ch ? await setClassSubs(c, ch[1]) : await syncClassRows(c); if (left.length) full.push(classLabel(c) + ': ' + left.join(', ')); }
+    toast(full.length ? 'Saved, but there is no room on the report form for ' + full.join('; ') : 'Subjects saved and report forms updated', !!full.length); route();
   });
 });
 async function loadApprovals() {
@@ -2334,8 +2369,7 @@ PAGE_FN.mysubjects = async () => {
     .sort((a, b) => (apprStatus(a) === 'pending' ? 0 : 1) - (apprStatus(b) === 'pending' ? 0 : 1));
   const table = rows => `<div class="tw"><table class="zebra"><tbody>${rows}</tbody></table></div>`;
   return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
-    + (isAdmin() && can('edit_subjects') ? `<div class="card noprint"><h2>School subjects</h2><p class="muted">Write every subject the school offers, separated by commas (for example: MATH, ENG, BIO) or one per line. Teachers choose from this list.</p><textarea id="schoolSubs" rows="12" style="width:100%">${esc(subjectList().join(', '))}</textarea><button class="btn gold" id="saveSubs">Save subjects</button></div>` : '')
-    + (isAdmin() ? `<div class="card noprint"><h2>Subjects for each class</h2><p class="muted">Write the subjects each class takes, separated by commas. Only the head teacher does this. Every department chooses from these.</p>${[...S.classes].sort(byClass).map(c => `<label style="display:block;margin:10px 0"><b>${esc(classLabel(c))}</b><input data-offer="${c.id}" value="${esc(classSubs(c).join(', '))}" placeholder="MATH, ENG, BIO" style="width:100%"></label>`).join('') || '<p class="muted">Add your classes first.</p>'}<button class="btn gold" id="saveOffers">Save class subjects</button></div>` : '')
+    + (isAdmin() ? `<div class="card noprint"><h2>Subjects for each class</h2><p class="muted">Write the subjects each class takes, separated by commas. Heads of departments can also add and remove subjects. Every department chooses from these.</p>${[...S.classes].sort(byClass).map(c => `<label style="display:block;margin:10px 0"><b>${esc(classLabel(c))}</b><input data-offer="${c.id}" value="${esc(classSubs(c).join(', '))}" placeholder="MATH, ENG, BIO" style="width:100%"></label>`).join('') || '<p class="muted">Add your classes first.</p>'}<button class="btn gold" id="saveOffers">Save class subjects</button></div>` : '')
     + (role() === 'teacher' ? claimCard() + `<div class="card"><h2>My subjects and classes</h2>${mine.length ? table(mine.map(x => `<tr><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? btn(x, 'pending', 'Ask again', 'ghost') : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`).join('')) : '<p class="muted">Choose a subject and class above.</p>'}</div>` : '')
     + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}${isAdmin() ? ` <button class="btn danger" data-release="${x.id}">Remove</button>` : ''}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
 };
@@ -2529,6 +2563,35 @@ PAGE_FN.monitor = async () => {
   return html + `<div class="card"><h2>Time taken to enter results</h2><p class="muted">Term ${S.ctx.term}, ${S.ctx.year}. Time spent entering marks, to within about 15 seconds. Breaks longer than 10 minutes are left out.</p><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>SUBJECT AND CLASS</th><th>ASSESSMENT</th><th>STARTED</th><th>LAST ENTRY</th><th>TIME TAKEN</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted">No entries recorded yet.</td></tr>'}</tbody></table></div></div>`;
 };
 
+/* a head of department can add and remove the subjects of a class */
+const hodAddCard = () => `<div class="card noprint"><h2>Add subjects to a class</h2><div class="field"><label>Class</label><select id="hodCls"><option value="">Choose a class</option>${[...S.classes].sort(byClass).map(c => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join('')}</select></div><div class="field"><label>Subjects (separate with commas)</label><input id="hodSubs" placeholder="MATH, ENG, BIO" style="width:100%"></div><button class="btn gold" id="hodAddSub">Add to class</button><h2 style="margin-top:18px">Remove a subject</h2>${[...S.classes].sort(byClass).map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip has-x">${esc(n)}<button data-hodrm="${c.id}" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></span>`).join('') || '<span class="muted">No subjects.</span>'}</div></div>`).join('')}</div>`;
+document.addEventListener('click', e => {
+  if (!e.target.closest('#hodAddSub')) return;
+  if (!(S.depts || []).some(isHodOf)) return toast('Only a head of department or the head teacher can add subjects', true);
+  const c = S.classes.find(x => x.id === $('#hodCls').value), add = $('#hodSubs').value.split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+  if (!c || !add.length) return toast('Choose a class and write a subject', true);
+  guard(async () => {
+    await loadSchoolData();
+    const list = [...new Set([...classSubs(c), ...add])];
+    if (list.length > 9) return toast('A class can have at most 9 subjects', true);
+    const left = await setClassSubs(c, list);
+    if (left.length) { toast('No room on the report form for ' + left.join(', ') + '. Ask the head teacher to press Save class subjects.', true); return route(); }
+    toast('Subjects added to ' + classLabel(c)); route();
+  });
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-hodrm]'); if (!b) return;
+  if (!(S.depts || []).some(isHodOf)) return toast('Only a head of department or the head teacher can remove subjects', true);
+  guard(async () => {
+    await loadSchoolData();
+    const c = S.classes.find(x => x.id === b.dataset.hodrm), n = b.dataset.v; if (!c) return;
+    const row = S.subjects.find(x => x.class_id === c.id && U0(x.name) === n);
+    const who = row && row.teacher_id ? ` ${staffName(row.teacher_id) || 'A teacher'} teaches it.` : '';
+    if (!await confirmBox(`Remove ${esc(n)} from ${esc(classLabel(c))}?${esc(who)} ALL marks for this subject in this class, including earlier terms, will be permanently deleted.`, 'Delete subject and marks')) return;
+    await setClassSubs(c, classSubs(c).filter(x => x !== n));
+    toast(n + ' removed from ' + classLabel(c)); route();
+  });
+});
 PAGE_FN.departments = async () => {
   await loadDeptData();
   await loadApprovals();
@@ -2562,7 +2625,7 @@ PAGE_FN.departments = async () => {
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
     ${deptApproval(d)}
     ${hod || adm ? `<div class="dp-sec"><b>Requests to join this department</b>${!d.head && adm ? '<p class="muted" style="margin:4px 0">No head of department has been chosen yet. Choose one above so they can decide, or approve here as head teacher.</p>' : (adm && !hod && pend.length ? `<p class="muted" style="margin:4px 0">Waiting for ${esc(headP ? tn(headP) : 'the head of department')} to decide.</p>` : '')}${pend.length ? pend.map(p => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(tn(p))}${myDepts(p.id).length ? ' <small class="muted">(already in ' + esc(dl(p)) + ')</small>' : ''}</span>${canDecide ? `<button class="btn gold sm" data-act="approve" data-v="${p.id}">Approve</button><button class="btn danger sm" data-act="reject" data-v="${p.id}">Reject</button>` : ''}</div>`).join('') : '<p class="muted" style="margin:4px 0 0">No requests waiting.</p>'}</div>` : ''}
-    <div class="dp-sec"><b>Classes and their subjects</b>${clsAll.map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip">${esc(n)}</span>`).join('') || '<span class="muted">The head teacher has not added subjects yet.</span>'}</div></div>`).join('') || '<p class="muted">The head teacher has not added classes yet.</p>'}</div>
+    <div class="dp-sec"><b>Classes and their subjects</b>${clsAll.map(c => `<div style="margin:8px 0"><b>${esc(classLabel(c))}</b><div class="chips">${classSubs(c).map(n => `<span class="chip">${esc(n)}</span>`).join('') || '<span class="muted">No subjects added yet.</span>'}</div></div>`).join('') || '<p class="muted">The head teacher has not added classes yet.</p>'}</div>
     <div class="dp-sec"><b>Subject allocations</b>
     ${rows.length ? `<div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th>CLASS</th><th>TEACHER</th><th class="n">MARKS ENTERED</th><th>STATUS</th>${edC ? '<th class="noprint"></th>' : ''}</tr></thead><tbody>${rows.map(x => `<tr data-sid="${x.s.id}"><td><b>${esc(x.s.name)}</b></td><td>${esc(classLabel(x.c))}</td><td>${edC ? `<select data-act="alloc-t">${tOpts(x.s.teacher_id)}</select>` : (esc(staffName(x.s.teacher_id)) || '—')}</td><td class="n">${x.done} / ${x.total}</td><td><span class="pill ${STATUS_CLS[x.status]}">${x.status}</span></td>${edC ? `<td class="noprint">${x.s.teacher_id ? '<button class="btn danger sm" data-act="alloc-rm">Remove</button>' : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No allocations yet.</p>'}
     ${edC ? (allSubNames().length && mem.length ? `<div class="dp-add noprint"><select data-pick="asub">${optList(allSubNames().map(n => [n, n]), '', '— subject —')}</select><select data-pick="acls">${optList(clsAll.map(c => [c.id, classLabel(c)]), '', '— class —')}</select><select data-pick="atch">${optList(mem.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), '', '— teacher —')}</select><button class="btn gold sm" data-act="alloc-add">Add allocation</button></div>` : '<p class="muted noprint" style="margin:6px 0 0">Add a teacher to this department, and ask the head teacher to add class subjects.</p>') : ''}</div>
@@ -2573,7 +2636,8 @@ PAGE_FN.departments = async () => {
     (S.deptErr && (adm || anyHod || role() === 'teacher') ? `<div class="card" style="border:2px solid #b3261e"><b style="color:#b3261e">Department requests could not be loaded</b><p class="muted" style="margin:6px 0 0">${esc(S.deptErr)}</p><p style="margin:6px 0 0">This usually means the database rule for department records has not been added. Ask the administrator to run the department SQL (all three department record types: dept.config, dept.member and dept.request).</p></div>` : '') +
     (anyHod ? (() => { const n = S.depts.filter(isHodOf).reduce((a, d) => a + Object.keys(S.deptReq || {}).filter(k => k.endsWith('|' + d.id) && S.deptReq[k] === 'pending').length, 0); return n ? `<div class="card" style="border:2px solid #c9a227"><b>${n} teacher${n === 1 ? '' : 's'} waiting for your approval</b><p class="muted" style="margin:4px 0 0">Open your department below and press Approve or Reject.</p></div>` : ''; })() : '') +
     deptPickCard() +
-    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes and subjects are added by the head teacher and show in every department.</p></div>` : '') +
+    (anyHod && !adm ? hodAddCard() : '') +
+    (adm ? `<div class="card noprint"><h2>Add a department</h2><div class="dp-new"><input id="dpName" class="in-y" placeholder="Department name, e.g. Mathematics, Social Sciences, Languages" maxlength="60"><button class="btn gold" id="dpAdd">Add department</button><button class="btn ghost" id="dpStd">Add standard departments</button></div><p class="muted" style="margin:8px 0 0">A teacher can belong to up to ${MAX_DEPTS} departments. Classes are added by the head teacher. Subjects added by the head teacher or a head of department show in every department.</p></div>` : '') +
     (S.depts.map(card).join('') || `<div class="card"><h2>No departments yet</h2><p class="muted" style="margin:0">${adm ? 'Add the first department above, then give it teachers.' : 'Your administrator has not set up departments yet.'}</p></div>`) +
     (S.depts.length && (adm || anyHod) && noDept.length ? `<div class="card"><h2>Not in a department yet</h2><div class="dp-sec" style="margin-top:0"><b>Teachers (a head of department can add them)</b><div class="chips">${noDept.map(p => `<span class="chip">${esc(tn(p))}</span>`).join('')}</div></div></div>` : '');
 };
@@ -4088,7 +4152,7 @@ PAGE_FN.choose = async () => {
   const mine = S.subjects.filter(x => x.teacher_id === me && S.classes.some(c => c.id === x.class_id));
   /* what the teacher already chose shows as ticked; unticking it removes it */
   mine.filter(x => apprStatus(x) !== 'withdrawn').forEach(x => { const cls = classLabel(S.classes.find(c => c.id === x.class_id)); (groups.get(cls) || groups.set(cls, []).get(cls)).unshift(['mine:' + x.id, x.name, true]); });
-  return head + `<div class="card noprint">${[...groups].map(([cls, l]) => `<h2>${esc(cls)}</h2><div class="chips">${l.map(([v, n, on]) => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" class="chk-sub" value="${esc(v)}" ${on ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>`).join('') || '<p class="muted">No open subjects. Ask your head teacher to add subjects for each class.</p>'}
+  return head + `<div class="card noprint">${[...groups].map(([cls, l]) => `<h2>${esc(cls)}</h2><div class="chips">${l.map(([v, n, on]) => `<label class="chip cl" style="cursor:pointer"><input type="checkbox" class="chk-sub" value="${esc(v)}" ${on ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>`).join('') || '<p class="muted">No open subjects. Ask your head teacher or head of department to add subjects for each class.</p>'}
     ${groups.size ? '<button class="btn gold" id="sendChoices" style="width:100%;margin-top:14px">Save</button>' : ''}</div>`
     + (mine.length ? `<div class="card"><h2>My saved subjects</h2>${mine.map(x => { const st = apprStatus(x), [k, t] = APPR[st]; return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)"><span>${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span><span>${st === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a> ' : st === 'rejected' || st === 'withdrawn' ? `<button class="btn ghost" data-appr="${x.id}" data-v="pending">Ask again</button> ` : ''}<button class="btn danger" data-release="${x.id}">Remove</button></span></div>`; }).join('')}</div>` : '') + second;
 };
