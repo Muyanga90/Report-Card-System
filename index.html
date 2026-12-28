@@ -1087,7 +1087,7 @@ function secFail(who, what) {
   lsSet('lme_sec', d);
 }
 const secOK = () => lsSet('lme_sec', {});
-async function signOut() { try { liveLeave(); } catch { } if (LIVE) await sb.auth.signOut(); else lsSet('lme_demo_user', null); S.profile = null; clearInterval(S._slide); location.hash = ''; route(); }
+async function signOut() { try { liveLeave(); } catch { } if (LIVE) await sb.auth.signOut(); else lsSet('lme_demo_user', null); S.profile = null; clearInterval(S._slide); location.hash = ''; location.reload(); /* drops requests still running for the old user */ }
 
 /* ---------------- SHELL & ROUTER ---------------- */
 const ICON = {
@@ -1149,12 +1149,12 @@ async function route() {
   if (!$('#page')) renderShell();
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
   const oldEl = $('#page'), el = oldEl.cloneNode(false); oldEl.replaceWith(el); /* fresh element each render so page listeners never stack up */
-  if (pg.k === 'overview') { el.innerHTML = '<p class="muted">Loading…</p>'; await guard(async () => { el.innerHTML = await PAGE_FN.overview(); PAGE_AFTER.overview(el); $('#main').scrollTop = 0; }); applyMedia(); return; }
+  if (pg.k === 'overview') { el.innerHTML = '<p class="muted">Loading…</p>'; await guard(async () => { el.innerHTML = await PAGE_FN.overview(); PAGE_AFTER.overview(el); if ($('#main')) $('#main').scrollTop = 0; }); applyMedia(); return; }
   if (!S.school && pg.k !== 'calendar' && !(pg.k === 'myschool') && !(isSuper() && (pg.k === 'admin' || pg.k === 'schools'))) { el.innerHTML = `<div class="card"><h2>No school selected</h2><p>${isSuper() ? 'Create the first school in the <a href="#/admin">Admin Desk</a>.' : role() === 'school_admin' ? 'You have no school yet. Open <a href="#/myschool">My School</a> to add your school.' : 'Your account is not linked to a school yet. Ask your administrator.'}</p></div>`; return; }
   S._locked = !(await schoolSubOK());
   if (S._locked && !PAY_FREE.includes(pg.k)) { el.innerHTML = `<div class="card"><h2>${pg.t}</h2><p>${PAY_MSG}</p><button class="btn gold">Open ${pg.t}</button></div>`; payPrompt(); return; }
   el.innerHTML = '<p class="muted">Loading…</p>';
-  await guard(async () => { el.innerHTML = await PAGE_FN[pg.k](); if (PAGE_AFTER[pg.k]) PAGE_AFTER[pg.k](el); $('#main').scrollTop = 0; }); applyMedia();
+  await guard(async () => { el.innerHTML = await PAGE_FN[pg.k](); if (PAGE_AFTER[pg.k]) PAGE_AFTER[pg.k](el); if ($('#main')) $('#main').scrollTop = 0; }); applyMedia();
 }
 const PAGE_FN = {}, PAGE_AFTER = {};
 /* ---- unpaid schools: buttons stay visible, pressing one asks to subscribe ---- */
@@ -2530,7 +2530,7 @@ async function loadDepts() {
   S.deptErr = '';
   const mem = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.member' }); } catch (e) { S.deptErr = (e && e.message) || String(e); return []; } };
   const reqs = async () => { try { return await DB.select('audit_log', { school_id: sid, action: 'dept.request' }); } catch (e) { S.deptErr = (e && e.message) || String(e); return []; } };
-  const [last, rows, rq] = await Promise.all([cfg().catch(e => { cfgFailed = true; console.error('Departments load failed', e); try { toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
+  const [last, rows, rq] = await Promise.all([cfg().catch(e => { cfgFailed = true; console.error('Departments load failed', e); try { if (S.profile) toast('Could not load departments: ' + (e && e.message || e), true); } catch { } return undefined; }), mem(), reqs()]);
   if (last !== undefined || !S.depts) { try { S.depts = last ? ((JSON.parse(last.detail) || {}).depts || []) : []; } catch { S.depts = S.depts || []; } }
   S.depts.forEach(d => { d.subjects = [...new Set(d.subjects || [])]; d.classes = [...new Set(d.classes || [])]; });
   /* a school with no departments yet starts with the standard ones (then the head teacher can edit, add or remove) */
