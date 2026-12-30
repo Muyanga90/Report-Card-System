@@ -974,11 +974,11 @@ async function loadResults() {
   S.results = new Map();
   const c = curClass(); if (!c) return;
   const ids = subjectsOf(c.id).map(s => s.id); if (!ids.length) return;
-  const rows = await DB.select('results', { subject_id: { in: ids }, term: +S.ctx.term, year: +S.ctx.year });
+  const rows = await DB.select('results', { subject_id: { in: ids }, term: +S.ctx.term, year: +S.ctx.year }, 'id');
   rows.forEach(r => S.results.set(r.learner_id + '|' + r.subject_id, r));
 }
 async function loadAllResults() {
-  const rows = await DB.select('results', { school_id: S.school.id, term: +S.ctx.term, year: +S.ctx.year });
+  const rows = await DB.select('results', { school_id: S.school.id, term: +S.ctx.term, year: +S.ctx.year }, 'id');
   S.allResults = new Map(); rows.forEach(r => S.allResults.set(r.learner_id + '|' + r.subject_id, r));
 }
 const saveCtx = () => lsSet('lme_ctx', { classId: S.ctx.classId, term: S.ctx.term, year: S.ctx.year });
@@ -1845,13 +1845,127 @@ PAGE_AFTER.print = el => {
   if ($('#pSel', el)) $('#pSel', el).onclick = () => { const ids = $$('.pk:checked', el).map(x => x.value); if (!ids.length) return toast('Tick at least one learner', true); printHTML(rows.filter(r => ids.includes(r.id)).map(r => slipFor(c, r, rows, ct())).join('')); };
 };
 
+/* ---- Form 1-4 results highlights (all Form 1-4 classes, selected term and year) ---- */
+async function hlPrevRate(cls) {
+  /* same term last year; learners are taken from the marks, so promoted learners still count in their old class */
+  const list = await DB.select('results', { school_id: S.school.id, term: +S.ctx.term, year: +S.ctx.year - 1 }, 'id');
+  const map = new Map(list.map(r => [r.learner_id + '|' + r.subject_id, r])); let n = 0, p = 0;
+  cls.forEach(c => {
+    const subs = subjectsOf(c.id), ids = new Set(subs.map(s => s.id));
+    const who = [...new Set(list.filter(r => ids.has(r.subject_id)).map(r => r.learner_id))];
+    const rows = who.map(id => ({ id, marks: subs.map(s => { const r = map.get(id + '|' + s.id); return !r ? null : r.absent ? 'AB' : r.mark == null ? null : Number(r.mark); }) }));
+    subs.forEach((s, i) => { if (rows.some(r => r.marks[i] !== null)) rows.forEach(r => { if (r.marks[i] === null) r.marks[i] = 'AB'; }); });
+    computeClass(rows, +c.form, scaleArr(), subs.findIndex(x => /^\s*english/i.test(x.name || ''))).forEach(r => { if (r.sat > 0) { n++; if (r.achieved) p++; } });
+  });
+  return n ? p / n * 100 : null;
+}
+async function highlightsHTML() {
+  const cls = S.classes.filter(c => +c.form >= 1 && +c.form <= 4).sort((a, b) => (+a.form - +b.form) || natSort(a.name, b.name));
+  if (!cls.length) return '';
+  await loadAllResults();
+  const per = cls.map(c => { const rows = computedClass(c.id, S.allResults); return { c, rows, marked: rows.some(r => r.sat > 0) }; });
+  const count = list => ({ t: list.length, b: list.filter(r => r.sex === 'M').length, g: list.filter(r => r.sex === 'F').length });
+  const all = per.flatMap(x => x.rows), entered = per.filter(x => x.marked).flatMap(x => x.rows);
+  const reg = count(all), sat = count(entered.filter(r => r.sat > 0)), ab = count(entered.filter(r => !r.sat)), pass = count(entered.filter(r => r.sat > 0 && r.achieved));
+  const pc = (x, t) => t ? (x / t * 100).toFixed(2) + '%' : '–';
+  const rest = (x, t) => t ? (100 - +(x / t * 100).toFixed(2)).toFixed(2) + '%' : '–';
+  const fail = count(entered.filter(r => r.sat > 0 && !r.achieved));
+  const side = (k, title, d) => { const f = k === 'bad' ? (x, t) => rest(t - x, t) : pc; return `<div class="hl-side ${k}"><span>${title}</span><b>${f(d.t, sat.t)}</b><strong>${d.t} learners</strong><small>Boys ${d.b} (${f(d.b, sat.b)})</small><small>Girls ${d.g} (${f(d.g, sat.g)})</small></div>`; };
+  const rate = sat.t ? pass.t / sat.t * 100 : null, prev = await hlPrevRate(cls);
+  const trio = (d, base) => `<div class="hl-trio"><div><span>Total</span><b class="big">${d.t}</b></div><div><span>Boys</span><b>${d.b}</b><small>${pc(d.b, base.b)}</small></div><div><span>Girls</span><b>${d.g}</b><small>${pc(d.g, base.g)}</small></div></div>`;
+  const share = d => ({ b: d.t, g: d.t });
+  const box = (n, title, body) => `<section class="hl-box"><h3><i>${n}</i>${title}</h3>${body}</section>`;
+  const col = (v, label) => `<div class="hl-col"><b>${v == null ? '–' : v.toFixed(2) + '%'}</b><div style="height:${v == null ? 2 : Math.max(2, v)}px"></div><span>${label}</span></div>`;
+  const diff = rate != null && prev != null ? +rate.toFixed(2) - +prev.toFixed(2) : null;
+  const change = diff == null ? (prev == null ? `No Term ${S.ctx.term}, ${S.ctx.year - 1} results to compare with.` : 'No results entered yet.')
+    : Math.abs(diff) < .005 ? 'No change from last year.' : `${diff > 0 ? 'An increase' : 'A decrease'} of ${Math.abs(diff).toFixed(2)} percentage points.`;
+  const pending = per.filter(x => !x.marked && x.rows.length).map(x => classLabel(x.c));
+  let blank = 0;
+  per.filter(x => x.marked).forEach(x => { const subs = subjectsOf(x.c.id).filter(s => x.rows.some(r => S.allResults.has(r.id + '|' + s.id))); x.rows.forEach(r => subs.forEach(s => { if (!S.allResults.has(r.id + '|' + s.id)) blank++; })); });
+  const noSex = all.filter(r => r.sex !== 'M' && r.sex !== 'F').length;
+  const forms = [1, 2, 3, 4].filter(f => cls.some(c => +c.form === f)).map(f => {
+    const rows = per.filter(x => +x.c.form === f && x.marked).flatMap(x => x.rows), s = rows.filter(r => r.sat > 0), p = s.filter(r => r.achieved).length;
+    return `<tr><td><b>Form ${f}</b></td><td class="n">${per.filter(x => +x.c.form === f).reduce((a, x) => a + x.rows.length, 0)}</td><td class="n">${s.length}</td><td class="n">${p}</td><td class="n">${pc(p, s.length)}</td><td class="n">${s.length - p}</td><td class="n">${rest(p, s.length)}</td><td class="n">${rows.length - s.length}</td></tr>`;
+  }).join('');
+  return `<div class="card hl" id="haAll"><div class="row noprint" style="margin-bottom:8px">${haBtn('haAll')}</div><div class="hl-title">${S.ctx.year} Form 1–4 results analysis<small>${esc(S.school.name)} · Term ${S.ctx.term}</small></div>
+  <div class="hl-grid"><div>${box(1, 'Registered candidates', trio(reg, share(reg)))}${box(2, 'Candidates who sat', trio(sat, share(sat)))}
+  ${box(4, 'Achieved vs not achieved', `<div class="hl-split">${side('ok', 'Competences achieved', pass)}${side('bad', 'Competences not achieved', fail)}</div>`)}</div>
+  <div>${box(3, `Progression rate (${S.ctx.year})`, `<div class="hl-bars">${col(prev, S.ctx.year - 1)}${col(rate, S.ctx.year)}</div><p class="hl-change">${change}</p>`)}
+  ${box(5, 'Absent candidates', trio(ab, count(entered)))}</div></div>
+  <div class="tw"><table class="zebra"><thead><tr><th>FORM</th><th class="n">REGISTERED</th><th class="n">SAT</th><th class="n">ACHIEVED</th><th class="n">ACHIEVED %</th><th class="n">NOT ACHIEVED</th><th class="n">NOT ACHIEVED %</th><th class="n">ABSENT</th></tr></thead><tbody>${forms}</tbody></table></div>
+  ${blank ? `<p class="muted"><b>Check before using:</b> ${blank} mark(s) are blank in subjects already entered. The system counts each as absent.</p>` : ''}
+  ${noSex ? `<p class="muted"><b>Check before using:</b> ${noSex} learner(s) have no sex recorded, so boys plus girls is less than the total.</p>` : ''}
+  ${pending.length ? `<p class="muted">No marks entered yet (counted as registered only): ${esc(pending.join(', '))}.</p>` : ''}</div>`;
+}
+
+/* ---- individual teacher and department analysis (Form 1-4) + PDF downloads ---- */
+const HA = { t: 'all', d: 'all' };
+const canHA = () => canDL() || role() === 'teacher'; /* analysis PDFs only */
+const haBtn = id => canHA() ? `<button type="button" class="btn gold noprint" data-hapdf="${id}">Download PDF</button>` : '';
+const haHead = title => `<div class="ha-head"><b>${esc(S.school.name)}</b><br>${title} · Form 1–4 · Term ${S.ctx.term}, ${S.ctx.year}</div>`;
+function haData() {
+  const scl = scaleArr();
+  return S.classes.filter(c => +c.form >= 1 && +c.form <= 4).sort((a, b) => (+a.form - +b.form) || natSort(a.name, b.name)).flatMap(c => {
+    const rows = classRows(c.id, S.allResults);
+    return subjectsOf(c.id).map((s, i) => { const a = subjectAnalysis(rows, i, scl);
+      const n = x => ({ sat: x.sat, ok: x.g[0] + x.g[1] + x.g[2] + x.g[3], no: x.g[4] });
+      return { c, s, ab: a.all.sat ? a.all.ab : 0, ...n(a.all), b: n(a.boys), g: n(a.girls) }; });
+  }).filter(r => r.sat);
+}
+function haTable(list, withTeacher) {
+  const p = (x, t) => t ? (x / t * 100).toFixed(2) + '%' : '–';
+  const add = k => list.reduce((a, r) => a + k(r), 0);
+  const cells = r => `<td class="n">${r.sat}</td><td class="n">${r.ok}</td><td class="n ha-ok">${p(r.ok, r.sat)}</td><td class="n">${r.no}</td><td class="n ha-bad">${r.sat ? (100 - +(r.ok / r.sat * 100).toFixed(2)).toFixed(2) + '%' : '–'}</td><td class="n">${r.ab}</td><td class="n">${p(r.b.ok, r.b.sat)}</td><td class="n">${p(r.g.ok, r.g.sat)}</td>`;
+  const tot = { sat: add(r => r.sat), ok: add(r => r.ok), no: add(r => r.no), ab: add(r => r.ab), b: { sat: add(r => r.b.sat), ok: add(r => r.b.ok) }, g: { sat: add(r => r.g.sat), ok: add(r => r.g.ok) } };
+  return `<div class="tw"><table class="zebra"><thead><tr>${withTeacher ? '<th>TEACHER</th>' : ''}<th>CLASS</th><th>SUBJECT</th><th class="n">SAT</th><th class="n">ACHIEVED</th><th class="n">ACHIEVED %</th><th class="n">NOT ACHIEVED</th><th class="n">NOT ACHIEVED %</th><th class="n">ABSENT</th><th class="n">BOYS ACH. %</th><th class="n">GIRLS ACH. %</th></tr></thead><tbody>
+  ${list.map(r => `<tr>${withTeacher ? `<td>${esc(staffName(r.s.teacher_id) || 'No teacher')}</td>` : ''}<td>${esc(classLabel(r.c))}</td><td><b>${esc(r.s.name)}</b></td>${cells(r)}</tr>`).join('')}
+  <tr><td colspan="${withTeacher ? 3 : 2}"><b>TOTAL (subject entries)</b></td>${cells(tot)}</tr></tbody></table></div>`;
+}
+async function staffDeptHTML() {
+  await loadDepts();
+  const data = haData();
+  if (!data.length) return '';
+  const U = n => String(n || '').trim().toUpperCase();
+  /* teachers */
+  let tids = [...new Set(data.map(r => r.s.teacher_id).filter(Boolean))].sort((a, b) => natSort(staffName(a), staffName(b)));
+  if (!tids.includes(HA.t)) HA.t = 'all';
+  const tBlocks = tids.filter(id => HA.t === 'all' || id === HA.t).map(id => `<div class="ha-block"><h3>${esc(staffName(id) || '(unnamed)')}</h3>${haTable(data.filter(r => r.s.teacher_id === id))}</div>`).join('');
+  /* departments: picked class-subjects first, otherwise the department's subject list */
+  const depts = S.depts || [];
+  const deptOf = r => depts.find(d => inDept(d, r.c.id, r.s.name)) || depts.find(d => (d.subjects || []).some(n => U(n) === U(r.s.name)) && (!(d.classes || []).length || d.classes.includes(r.c.id)));
+  const shown = depts;
+  if (!shown.some(d => d.id === HA.d)) HA.d = 'all';
+  let dBlocks = shown.filter(d => HA.d === 'all' || d.id === HA.d).map(d => { const list = data.filter(r => deptOf(r) === d);
+    return `<div class="ha-block"><h3>${esc(d.name)}</h3>${d.head ? `<p class="muted">Head of department: ${esc(staffName(d.head))}</p>` : ''}${list.length ? haTable(list, true) : '<p class="muted">No subjects assigned to this department yet.</p>'}</div>`; }).join('');
+  const loose = data.filter(r => !deptOf(r));
+  if (HA.d === 'all' && loose.length) dBlocks += `<div class="ha-block"><h3>Not assigned to a department</h3>${haTable(loose, true)}</div>`;
+  const pick = (id, all, opts, cur) => `<select class="noprint" id="${id}"><option value="all">${all}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  return `<div class="card" id="haTeach"><h2>Individual teacher analysis</h2><div class="row noprint">${pick('haT', 'All teachers', tids.map(id => [id, staffName(id) || '(unnamed)']), HA.t)}${haBtn('haTeach')}</div>${haHead('Teacher analysis')}${tBlocks || '<p class="muted">No subjects have a teacher assigned.</p>'}</div>
+  <div class="card" id="haDept"><h2>Department analysis</h2><div class="row noprint">${pick('haD', 'All departments', shown.map(d => [d.id, d.name]), HA.d)}${haBtn('haDept')}</div>${haHead('Department analysis')}${dBlocks || '<p class="muted">No departments to show.</p>'}</div>`;
+}
+async function haPDF(id) {
+  if (!canHA()) return toast('Only teachers and administrators can download this analysis', true);
+  const src = document.getElementById(id); if (!src) return;
+  toast('Preparing your PDF…'); await loadPdfLib();
+  const box = src.cloneNode(true); box.classList.add('ha-pdf');
+  box.querySelectorAll('.noprint').forEach(x => x.remove());
+  box.querySelectorAll('.ha-block').forEach(x => { if (x.querySelectorAll('tbody tr').length <= 18) x.classList.add('ha-keep'); });
+  const name = { haAll: 'form-1-4-analysis', haTeach: 'teacher-analysis', haDept: 'department-analysis' }[id];
+  const who = id === 'haTeach' && HA.t !== 'all' ? '-' + staffName(HA.t) : id === 'haDept' && HA.d !== 'all' ? '-' + ((S.depts || []).find(d => d.id === HA.d) || {}).name : '';
+  const file = `${name}${who}-T${S.ctx.term}-${S.ctx.year}`.replace(/[^\w-]+/g, '-');
+  await html2pdf().set({ margin: 8, filename: file + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 1100, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['.ha-keep', 'tr', 'h2', 'h3', '.hl-box', '.hl-title'] } }).from(box).save();
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-hapdf]'); if (b) guard(() => haPDF(b.dataset.hapdf)); });
+document.addEventListener('change', e => { if (e.target.id === 'haT') HA.t = e.target.value; else if (e.target.id === 'haD') HA.d = e.target.value; else return; route(); });
+
 /* ============ RESULTS ANALYSIS ============ */
 PAGE_FN.analysis = async () => {
   const c = curClass(); const head = pageHead('Results Analysis', 'Learners per CBC grade (1-5), pass rates and boys vs girls.', printBtn()) + ctxBar(); if (!c) return head + needClass();
   const rows = computedClass(c.id), subs = subjectsOf(c.id), sc = scaleArr(), boys = rows.filter(r => r.sex === 'M'), girls = rows.filter(r => r.sex === 'F');
   const an = subs.map((s, i) => ({ s, a: subjectAnalysis(rows, i, sc) }));
   const sum = (list) => { const p = list.filter(r => r.achieved).length; return { n: list.length, p, f: list.length - p }; }, A = sum(rows), B = sum(boys), G = sum(girls), pc = (x, t) => t ? (x / t * 100).toFixed(1) + '%' : '0.0%';
-  return head + `<div class="printable"><div class="card">${schoolHeader()}<div class="row" style="justify-content:center"><b>TERM ${S.ctx.term} · ${S.ctx.year}</b><b>${esc(classLabel(c))}</b><span>Class teacher: ${esc(staffName(c.class_teacher_id))}</span><span>Boys ${boys.length} · Girls ${girls.length} · Size ${rows.length}</span></div></div>
+  const highlights = await highlightsHTML(), staffDept = await staffDeptHTML();
+  return head + `<div class="printable">${highlights}<div class="card">${schoolHeader()}<div class="row" style="justify-content:center"><b>TERM ${S.ctx.term} · ${S.ctx.year}</b><b>${esc(classLabel(c))}</b><span>Class teacher: ${esc(staffName(c.class_teacher_id))}</span><span>Boys ${boys.length} · Girls ${girls.length} · Size ${rows.length}</span></div></div>
   <div class="card"><h2>Comprehensive subject analysis</h2><div class="tw"><table class="zebra"><thead><tr><th>TEACHER</th><th>SUBJECT</th><th class="n">SAT</th>${sc.map(g => `<th class="n">${g.grade}</th>`).join('')}<th class="n">ABSENT</th><th class="n">MEAN GRADE</th><th class="n">PASS %</th><th class="n">QUALITY %</th><th class="n">NOT ACHIEVED %</th></tr></thead><tbody>
   ${an.map(({ s, a }) => `<tr><td>${esc(staffName(s.teacher_id))}</td><td><b>${esc(s.name)}</b></td><td class="n">${a.all.sat}</td>${a.all.g.map(x => `<td class="n">${x}</td>`).join('')}<td class="n">${a.all.ab}</td><td class="n">${a.all.meanGrade == null ? '' : a.all.meanGrade.toFixed(1)}</td><td class="n">${pct(a.all.pass)}</td><td class="n">${pct(a.all.quality)}</td><td class="n">${pct(a.all.fail)}</td></tr>`).join('')}</tbody></table></div>
   <p class="muted" style="margin-bottom:0">Pass % = grades 1-4 · Quality pass % = grades 1-3 · Not achieved % = grade 5.</p></div>
@@ -1861,7 +1975,7 @@ PAGE_FN.analysis = async () => {
   <tr><td><b>TOTAL</b></td><td class="n">${A.n}</td><td class="n">100%</td><td class="n">${B.n}</td><td class="n">100%</td><td class="n">${G.n}</td><td class="n">100%</td></tr></tbody></table></div></div>
   <div class="card"><h2>Pass rate by sex – boys vs girls, by subject</h2><div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th class="n">BOYS SAT</th><th class="n">GIRLS SAT</th><th class="n">BOYS PASS %</th><th class="n">GIRLS PASS %</th><th class="n">BOYS QUALITY %</th><th class="n">GIRLS QUALITY %</th><th class="n">GAP (pts)</th></tr></thead><tbody>
   ${an.map(({ s, a }) => { const gap = (a.boys.pass != null && a.girls.pass != null) ? (a.boys.pass - a.girls.pass).toFixed(1) : ''; return `<tr><td><b>${esc(s.name)}</b></td><td class="n">${a.boys.sat}</td><td class="n">${a.girls.sat}</td><td class="n">${pct(a.boys.pass)}</td><td class="n">${pct(a.girls.pass)}</td><td class="n">${pct(a.boys.quality)}</td><td class="n">${pct(a.girls.quality)}</td><td class="n">${gap}</td></tr>`; }).join('')}</tbody></table></div>
-  <p class="muted" style="margin-bottom:0">Gap is in percentage points: positive = boys doing better, negative = girls doing better.</p></div></div>`;
+  <p class="muted" style="margin-bottom:0">Gap is in percentage points: positive = boys doing better, negative = girls doing better.</p></div>${staffDept}</div>`;
 };
 
 /* ============ CLASS RANKING ============ */
@@ -4526,4 +4640,35 @@ PAGE_AFTER.choose = el => {
 })();
 </script>
 <style>.pk-x,.row:has(>[data-pkadd]),div:has(>[data-pkadd]){display:none!important}</style>
+<style>
+/* Form 1-4 highlights: uses the system colours */
+.hl,.hl *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hl-title{background:var(--navy);color:#fff;border-bottom:4px solid var(--gold);border-radius:8px;padding:12px;text-align:center;font-weight:800;font-size:21px;text-transform:uppercase}
+.hl-title small{display:block;font-size:12px;font-weight:600;text-transform:none;margin-top:3px}
+.hl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;margin:12px 0}
+.hl-box{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px;break-inside:avoid}
+.hl-box h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;color:var(--navy);font-size:15px}
+.hl-box h3 i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--navy);color:#fff;font-style:normal;font-size:13px}
+.hl-trio{display:grid;grid-template-columns:1.2fr 1fr 1fr;text-align:center}
+.hl-trio>div+div{border-left:1px solid var(--line)}
+.hl-trio span,.hl-trio b,.hl-trio small{display:block}
+.hl-trio b{font-size:20px;color:var(--navy)}.hl-trio b.big{font-size:28px}
+.hl-trio small{color:var(--gold-d);font-weight:700}
+.hl-split{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}
+.hl-side{border-radius:8px;padding:8px 4px;border-top:5px solid;background:var(--green-l);border-color:var(--navy)}
+.hl-side.bad{background:var(--red-l);border-color:var(--red)}
+.hl-side span,.hl-side b,.hl-side strong,.hl-side small{display:block}
+.hl-side span{font-weight:700;min-height:2.6em}
+.hl-side b{font-size:24px;color:var(--navy)}.hl-side.bad b{color:var(--red)}
+.hl-bars{display:flex;justify-content:center;align-items:flex-end;gap:36px;text-align:center}
+.hl-col div{width:62px;margin:2px auto;background:var(--navy)}
+.hl-col:last-child div{background:var(--gold)}
+.ha-head{text-align:center;color:var(--navy);margin:10px 0}
+.ha-block h3{color:var(--navy);border-bottom:3px solid var(--gold);padding-bottom:3px}
+.ha-ok{color:var(--navy);font-weight:700}.ha-bad{color:var(--red);font-weight:700}
+.ha-pdf{width:1040px;margin:0!important;border:0!important;box-shadow:none!important;background:#fff!important}
+.ha-pdf .tw{overflow:visible!important}.ha-pdf table{width:100%!important;min-width:0!important;font-size:11px}
+.ha-pdf th,.ha-pdf td{padding:4px!important;white-space:normal!important}
+.hl-change{margin:8px 0 0;padding:8px;text-align:center;font-weight:700;border-radius:6px;background:var(--green-l)}
+</style>
 </body></html>
