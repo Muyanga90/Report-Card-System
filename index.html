@@ -1771,6 +1771,10 @@ function headSupport(weak) {
   const list = weak.length > 1 ? `${weak.slice(0, -1).join(', ')} and ${weak[weak.length - 1]}` : weak[0];
   return `Keep practising, you are getting there. Do not lose hope, your breakthrough is coming! ${list ? `You need extra help in ${list}.` : ''} Ask your teachers, parents and fellow learners to help you improve in the areas you have not performed well. We believe in you!`.replace('  ', ' ');
 }
+/* report card heading lines: each school sets and keeps its own sizes (saved with its stamp settings) */
+const HZ = [['g', 'Republic of Zambia', 12, 8, 22], ['w', 'Ministry of Education', 11, 8, 22], ['w2', 'District', 12, 8, 22], ['sn', 'School name', 21, 14, 34]];
+const hzSize = (stamp, k) => (stamp && stamp.hz && stamp.hz[k]) || HZ.find(x => x[0] === k)[2];
+const hzAt = (stamp, k) => `style="font-size:${+hzSize(stamp, k)}px!important"`;
 function slipHTML(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
@@ -1786,7 +1790,7 @@ function slipHTML(d) {
   const missed = lc.filter(c => !c.achieved).map(c => c.name);
   const gotLine = `<div class="b cp">${got.length ? `<b>You have achieved:</b> ${esc(withUse(got))}.` : 'Keep working: your competences will grow with practice.'}${missed.length ? ` <b class="no">✗ Not yet achieved: ${esc(missed.join(', '))}.</b>` : ''}</div>`;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
-  return `<div class="slip rc a4f th-${(stamp && stamp.theme) || 'emerald'}"><div class="rc-hd"><div class="g">REPUBLIC OF ZAMBIA</div><div class="w">MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2">${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn">${esc((school.name || '').toUpperCase())}</div></div>
+  return `<div class="slip rc a4f th-${(stamp && stamp.theme) || 'emerald'}"><div class="rc-hd"><div class="g" ${hzAt(stamp, 'g')}>REPUBLIC OF ZAMBIA</div><div class="w" ${hzAt(stamp, 'w')}>MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2" ${hzAt(stamp, 'w2')}>${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn" ${hzAt(stamp, 'sn')}>${esc((school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar">TERM ${term} RESULTS</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
   <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
@@ -1814,17 +1818,18 @@ PAGE_FN.print = async () => {
   <select id="stCol">${optList([['#1b3a8f', 'Blue ink'], ['#6a1b9a', 'Purple ink'], ['#c62828', 'Red ink'], ['#222222', 'Black ink']], (S.stamp && S.stamp.color) || '#1b3a8f')}</select>
   <input id="stBot" placeholder="Bottom text" value="${esc((S.stamp && S.stamp.bottom) || (S.school.district ? S.school.district + ' District' : 'Ministry of Education'))}" style="min-width:200px"><input type="file" id="stFile" accept="image/*"><button class="btn gold" id="stSave">Save stamp</button>${S.stamp ? '<button class="btn danger" id="stDel">Remove stamp</button>' : ''}</div>
   <div class="row mt"><span class="muted">Preview:</span><img id="stPrev" class="stamp-prev" alt=""></div></div>` : ''}
-  ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card colour</b><select id="rcTheme">${optList([['emerald', 'Emerald and gold'], ['royal', 'Royal blue and sky'], ['maroon', 'Maroon and gold'], ['purple', 'Purple and amber']], (S.stamp && S.stamp.theme) || 'emerald')}</select><span class="muted">Click a comment heading on the report to rename it.</span></div></div>` : ''}
+  ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card colour</b><select id="rcTheme">${optList([['emerald', 'Emerald and gold'], ['royal', 'Royal blue and sky'], ['maroon', 'Maroon and gold'], ['purple', 'Purple and amber']], (S.stamp && S.stamp.theme) || 'emerald')}</select><span class="muted">Click a comment heading on the report to rename it.</span></div>
+  <div class="mt"><b>Heading text size</b>${HZ.map(([k, t]) => `<div class="row" style="margin-top:6px;align-items:center"><span style="min-width:170px">${t}</span><button type="button" class="btn ghost sm" data-hz="${k}" data-step="-1" aria-label="Smaller ${t}">A−</button><b data-hzv="${k}" style="min-width:44px;text-align:center">${hzSize(S.stamp, k)}</b><button type="button" class="btn ghost sm" data-hz="${k}" data-step="1" aria-label="Bigger ${t}">A+</button></div>`).join('')}</div></div>` : ''}
   <div id="slipPrev" class="printable">${rows[0] ? slipFor(c, rows[0], rows, ct) : ''}</div>`;
 };
 PAGE_AFTER.print = el => {
   const c = curClass(); if (!c) return;
   if ($('#stSave', el)) {
-    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img, x: S.stamp && S.stamp.x, y: S.stamp && S.stamp.y, tl: S.stamp && S.stamp.tl, hl: S.stamp && S.stamp.hl, theme: S.stamp && S.stamp.theme });
+    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img, x: S.stamp && S.stamp.x, y: S.stamp && S.stamp.y, tl: S.stamp && S.stamp.tl, hl: S.stamp && S.stamp.hl, theme: S.stamp && S.stamp.theme, hz: S.stamp && S.stamp.hz });
     const prev = () => { const g = cfg(); $('#stPrev', el).src = g.mode === 'image' && g.image ? g.image : makeStamp(S.school.name, $('#ct_iss', el).value, g); };
     ['stOn', 'stMode', 'stCol', 'stBot', 'ct_iss'].forEach(id => { const x = $('#' + id, el); x.oninput = x.onchange = prev; }); prev();
     $('#stFile', el).onchange = e => guard(async () => { const f = e.target.files[0]; if (!f) return; img = await imgToData(f, 320, 'image/png', 1); $('#stMode', el).value = 'image'; prev(); });
-    const dl = $('#stDel', el); if (dl) dl.onclick = async () => { if (await confirmBox('Remove the date stamp from all report forms of this school?', 'Remove stamp')) guard(async () => { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); _media = null; S.stamp = null; await DB.audit('stamp.remove', S.school.name); toast('Stamp removed'); route(); }); };
+    const dl = $('#stDel', el); if (dl) dl.onclick = async () => { if (await confirmBox('Remove the date stamp from all report forms of this school?', 'Remove stamp')) guard(async () => { for (const o of await DB.select('site_images', { kind: 'stamp', title: S.school.name })) await DB.remove('site_images', o.id); _media = null; const old = S.stamp; S.stamp = null; if (old && old.hz) await saveStamp({ on: false, hz: old.hz, theme: old.theme, tl: old.tl, hl: old.hl }); await DB.audit('stamp.remove', S.school.name); toast('Stamp removed'); route(); }); };
     $('#stSave', el).onclick = () => guard(async () => { const g = cfg(); if (g.mode === 'image' && !g.image) return toast('Choose a stamp image first', true); await saveStamp(g); await DB.audit('stamp.edit', g.on ? g.mode : 'off'); toast('Stamp saved'); route(); });
   } const rows = computedClass(c.id); const ct = () => classTermOf(c.id, S.ctx.term, S.ctx.year);
   if ($('#ct_save', el)) $('#ct_save', el).onclick = () => guard(async () => { await DB.upsert('class_terms', { school_id: S.school.id, class_id: c.id, term: +S.ctx.term, year: +S.ctx.year, next_term_opens: $('#ct_next').value || null, date_issued: $('#ct_iss').value || null }, 'class_id,term,year'); S.classTerms = await DB.select('class_terms', { school_id: S.school.id }); toast('Dates saved'); route(); });
@@ -1840,6 +1845,17 @@ PAGE_AFTER.print = el => {
       $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === lid), rows, ct()); toast('Comment saved'); } });
   });
   const saveLook = async ch => { S.stamp = { ...(S.stamp || { on: false }), ...ch }; await saveStamp(S.stamp); toast('Saved'); route(); };
+  let hzTimer;
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-hz]'); if (!b || !isAdmin()) return;
+    const k = b.dataset.hz, [, , , min, max] = HZ.find(x => x[0] === k), size = Math.min(max, Math.max(min, hzSize(S.stamp, k) + +b.dataset.step));
+    S.stamp = { ...(S.stamp || { on: false }), hz: { ...((S.stamp || {}).hz || {}), [k]: size } };
+    $(`[data-hzv="${k}"]`, el).textContent = size;
+    const shown = $('#slipPrev [data-lid]', el), r = shown && rows.find(x => x.id === shown.dataset.lid);
+    if (r) $('#slipPrev', el).innerHTML = slipFor(c, r, rows, ct());
+    const school = S.school.id; clearTimeout(hzTimer);
+    hzTimer = setTimeout(() => guard(async () => { if (S.school.id !== school) return; await saveStamp(S.stamp); toast('Heading sizes saved'); }), 700);
+  });
   if ($('#rcTheme', el)) $('#rcTheme', el).onchange = e => guard(() => saveLook({ theme: e.target.value }));
   el.addEventListener('click', e => {
     const h = e.target.closest('#slipPrev [data-lbl]'); if (!h || !isAdmin()) return;
@@ -1852,8 +1868,9 @@ PAGE_AFTER.print = el => {
 
 /* ---- Form 1-4 results highlights (all Form 1-4 classes, selected term and year) ---- */
 async function hlPrevRate(cls) {
-  /* same term last year; learners are taken from the marks, so promoted learners still count in their old class */
-  const list = await DB.select('results', { school_id: S.school.id, term: +S.ctx.term, year: +S.ctx.year - 1 }, 'id');
+  /* previous term of the same year (Term 1 has none); learners are taken from the marks, so promoted learners still count in their old class */
+  if (+S.ctx.term <= 1) return null;
+  const list = await DB.select('results', { school_id: S.school.id, term: +S.ctx.term - 1, year: +S.ctx.year }, 'id');
   const map = new Map(list.map(r => [r.learner_id + '|' + r.subject_id, r])); let n = 0, p = 0;
   cls.forEach(c => {
     const subs = subjectsOf(c.id), ids = new Set(subs.map(s => s.id));
@@ -1882,8 +1899,11 @@ async function highlightsHTML() {
   const box = (n, title, body) => `<section class="hl-box"><h3><i>${n}</i>${title}</h3>${body}</section>`;
   const col = (v, label) => `<div class="hl-col"><b>${v == null ? '–' : v.toFixed(2) + '%'}</b><div style="height:${v == null ? 2 : Math.max(2, v)}px"></div><span>${label}</span></div>`;
   const diff = rate != null && prev != null ? +rate.toFixed(2) - +prev.toFixed(2) : null;
-  const change = diff == null ? (prev == null ? `No Term ${S.ctx.term}, ${S.ctx.year - 1} results to compare with.` : 'No results entered yet.')
-    : Math.abs(diff) < .005 ? 'No change from last year.' : `${diff > 0 ? 'An increase' : 'A decrease'} of ${Math.abs(diff).toFixed(2)} percentage points.`;
+  const first = +S.ctx.term === 1, termName = t => `Term ${t}, ${S.ctx.year}`;
+  const change = rate == null ? `No results entered yet for ${termName(S.ctx.term)}.`
+    : first ? 'First term of the year: no earlier term to compare with.'
+    : prev == null ? `No ${termName(S.ctx.term - 1)} results to compare with.`
+    : Math.abs(diff) < .005 ? `No change from Term ${S.ctx.term - 1}.` : `${diff > 0 ? 'An increase' : 'A decrease'} of ${Math.abs(diff).toFixed(2)} percentage points from Term ${S.ctx.term - 1}.`;
   const pending = per.filter(x => !x.marked && x.rows.length).map(x => classLabel(x.c));
   let blank = 0;
   per.filter(x => x.marked).forEach(x => { const subs = subjectsOf(x.c.id).filter(s => x.rows.some(r => S.allResults.has(r.id + '|' + s.id))); x.rows.forEach(r => subs.forEach(s => { if (!S.allResults.has(r.id + '|' + s.id)) blank++; })); });
@@ -1895,7 +1915,7 @@ async function highlightsHTML() {
   return `<div class="card hl" id="haAll"><div class="row noprint" style="margin-bottom:8px">${haBtn('haAll')}</div><div class="ha-only">${schoolHeader()}</div><div class="hl-title">Term ${S.ctx.term}, ${S.ctx.year} analysis report<small>Form 1–4 results analysis</small></div>
   <div class="hl-grid"><div>${box(1, 'Registered candidates', trio(reg, share(reg)))}${box(2, 'Candidates who sat', trio(sat, share(sat)))}
   ${box(4, 'Achieved vs not achieved', `<div class="hl-split">${side('ok', 'Competences achieved', pass)}${side('bad', 'Competences not achieved', fail)}</div>`)}</div>
-  <div>${box(3, `Progression rate (${S.ctx.year})`, `<div class="hl-bars">${col(prev, S.ctx.year - 1)}${col(rate, S.ctx.year)}</div><p class="hl-change">${change}</p>`)}
+  <div>${box(3, `Progression rate (${termName(S.ctx.term)})`, `<div class="hl-bars">${first ? '' : col(prev, termName(S.ctx.term - 1))}${col(rate, termName(S.ctx.term))}</div><p class="hl-change">${change}</p>`)}
   ${box(5, 'Absent candidates', trio(ab, count(entered)))}</div></div>
   <div class="tw"><table class="zebra"><thead><tr><th>FORM</th><th class="n">REGISTERED</th><th class="n">SAT</th><th class="n">ACHIEVED</th><th class="n">ACHIEVED %</th><th class="n">NOT ACHIEVED</th><th class="n">NOT ACHIEVED %</th><th class="n">ABSENT</th></tr></thead><tbody>${forms}</tbody></table></div>
   ${blank ? `<p class="muted"><b>Check before using:</b> ${blank} mark(s) are blank in subjects already entered. The system counts each as absent.</p>` : ''}
@@ -1934,16 +1954,16 @@ async function staffDeptHTML() {
   /* teachers */
   let tids = [...new Set(data.map(r => r.s.teacher_id).filter(Boolean))].sort((a, b) => natSort(staffName(a), staffName(b)));
   if (!tids.includes(HA.t)) HA.t = 'all';
-  const tBlocks = tids.filter(id => HA.t === 'all' || id === HA.t).map(id => `<div class="ha-block"><h3>${esc(staffName(id) || '(unnamed)')}</h3>${haTable(data.filter(r => r.s.teacher_id === id))}</div>`).join('');
+  const tBlocks = tids.filter(id => HA.t === 'all' || id === HA.t).map(id => `<div class="ha-block">${haHead('Teacher analysis')}<h3>${esc(staffName(id) || '(unnamed)')}</h3>${haTable(data.filter(r => r.s.teacher_id === id))}</div>`).join('');
   /* departments: picked class-subjects first, otherwise the department's subject list */
   const depts = S.depts || [];
   const deptOf = r => depts.find(d => inDept(d, r.c.id, r.s.name)) || depts.find(d => (d.subjects || []).some(n => U(n) === U(r.s.name)) && (!(d.classes || []).length || d.classes.includes(r.c.id)));
   const shown = depts;
   if (!shown.some(d => d.id === HA.d)) HA.d = 'all';
   let dBlocks = shown.filter(d => HA.d === 'all' || d.id === HA.d).map(d => { const list = data.filter(r => deptOf(r) === d);
-    return `<div class="ha-block"><h3>${esc(d.name)}</h3>${d.head ? `<p class="muted">Head of department: ${esc(staffName(d.head))}</p>` : ''}${list.length ? haTable(list, true) : '<p class="muted">No subjects assigned to this department yet.</p>'}</div>`; }).join('');
+    return `<div class="ha-block">${haHead('Department analysis')}<h3>${esc(d.name)}</h3>${d.head ? `<p class="muted">Head of department: ${esc(staffName(d.head))}</p>` : ''}${list.length ? haTable(list, true) : '<p class="muted">No subjects assigned to this department yet.</p>'}</div>`; }).join('');
   const loose = data.filter(r => !deptOf(r));
-  if (HA.d === 'all' && loose.length) dBlocks += `<div class="ha-block"><h3>Not assigned to a department</h3>${haTable(loose, true)}</div>`;
+  if (HA.d === 'all' && loose.length) dBlocks += `<div class="ha-block">${haHead('Department analysis')}<h3>Not assigned to a department</h3>${haTable(loose, true)}</div>`;
   const pick = (id, all, opts, cur) => `<select class="noprint" id="${id}"><option value="all">${all}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   return `<div class="card" id="haTeach"><h2>Individual teacher analysis</h2><div class="row noprint">${pick('haT', 'All teachers', tids.map(id => [id, staffName(id) || '(unnamed)']), HA.t)}${haBtn('haTeach')}</div>${haHead('Teacher analysis')}${tBlocks || '<p class="muted">No marks entered yet for this term, or no subject teachers assigned.</p>'}</div>
   <div class="card" id="haDept"><h2>Department analysis</h2><div class="row noprint">${pick('haD', 'All departments', shown.map(d => [d.id, d.name]), HA.d)}${haBtn('haDept')}</div>${haHead('Department analysis')}${dBlocks || '<p class="muted">No departments to show.</p>'}</div>`;
@@ -1952,13 +1972,54 @@ async function haPDF(id) {
   if (!canHA()) return toast('Only teachers and administrators can download this analysis', true);
   const src = document.getElementById(id); if (!src) return;
   toast('Preparing your PDF…'); await loadPdfLib();
-  const box = src.cloneNode(true); box.classList.add('ha-pdf');
-  box.querySelectorAll('.noprint').forEach(x => x.remove());
-  box.querySelectorAll('.ha-block').forEach(x => { if (x.querySelectorAll('tbody tr').length <= 18) x.classList.add('ha-keep'); });
   const name = { haAll: 'form-1-4-analysis', haTeach: 'teacher-analysis', haDept: 'department-analysis' }[id];
   const who = id === 'haTeach' && HA.t !== 'all' ? '-' + staffName(HA.t) : id === 'haDept' && HA.d !== 'all' ? '-' + ((S.depts || []).find(d => d.id === HA.d) || {}).name : '';
   const file = `${name}${who}-T${S.ctx.term}-${S.ctx.year}`.replace(/[^\w-]+/g, '-');
-  await html2pdf().set({ margin: 8, filename: file + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 1100, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['.ha-keep', 'tr', 'h2', 'h3', '.hl-box', '.hl-title'] } }).from(box).save();
+  const wide = id !== 'haAll', W = wide ? 1040 : 900, H = Math.floor(W * (wide ? 194 / 281 : 281 / 194)) - 6;
+  const holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:-20000px;top:0';
+  document.body.appendChild(holder);
+  try {
+    const pages = haPages(src, holder, W, H);
+    if (!pages.length) return toast('There is nothing to put in this report yet', true);
+    const opt = { margin: 8, filename: file + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 1100, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: wide ? 'landscape' : 'portrait' }, pagebreak: { mode: [] } };
+    let w = html2pdf().set(opt).from(pages[0]).toPdf();
+    for (const pg of pages.slice(1)) w = w.get('pdf').then(pdf => { pdf.addPage(); }).from(pg).toContainer().toCanvas().toPdf();
+    await w.save();
+  } finally { holder.remove(); }
+}
+/* Splits a report into A4 sized pages at its natural size. Each teacher or department starts on a new page. */
+function haPages(src, holder, W, H) {
+  const pages = [], el = (cls, kids = []) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d; };
+  const copy = n => { const c = n.cloneNode(true); c.querySelectorAll('.noprint').forEach(x => x.remove()); return c; };
+  const newPage = () => { const pg = el('card ha-pdf' + (src.classList.contains('hl') ? ' hl' : '')); ['width', 'max-width'].forEach(k => pg.style.setProperty(k, W + 'px', 'important')); holder.appendChild(pg); pages.push(pg); return pg; };
+  const blocks = [...src.querySelectorAll(':scope > .ha-block')];
+  if (!blocks.length && src.id === 'haAll') {
+    let pg = newPage();
+    [...src.children].filter(n => !n.classList.contains('noprint')).forEach(n => {
+      const c = copy(n); pg.appendChild(c);
+      if (pg.offsetHeight > H && pg.children.length > 1) { pg = newPage(); pg.appendChild(c); }
+    });
+    return pages;
+  }
+  const heads = [...src.querySelectorAll(':scope > .ha-only, :scope > .ha-head')];
+  blocks.forEach(b => {
+    const table = b.querySelector('table'), rows = table ? [...table.tBodies[0].rows] : [];
+    let body;
+    const start = more => {
+      const pg = newPage(), box = el('ha-block');
+      heads.forEach(h => pg.appendChild(copy(h)));
+      [...b.children].filter(n => !n.classList.contains('tw') && !n.classList.contains('ha-only') && !n.classList.contains('ha-head')).forEach(n => box.appendChild(copy(n)));
+      if (more) box.querySelector('h3').textContent += ' (continued)';
+      if (table) { const t = table.cloneNode(false), tb = document.createElement('tbody'); t.append(table.tHead.cloneNode(true), tb); box.appendChild(el('tw', [t])); body = tb; }
+      pg.appendChild(box); return pg;
+    };
+    let pg = start(false);
+    rows.forEach(r => {
+      const c = r.cloneNode(true); body.appendChild(c);
+      if (pg.offsetHeight > H && body.rows.length > 1) { c.remove(); pg = start(true); body.appendChild(c); }
+    });
+  });
+  return pages;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-hapdf]'); if (b) guard(() => haPDF(b.dataset.hapdf)); });
 document.addEventListener('change', e => { if (e.target.id === 'haT') HA.t = e.target.value; else if (e.target.id === 'haD') HA.d = e.target.value; else return; route(); });
@@ -4669,6 +4730,7 @@ PAGE_AFTER.choose = el => {
 .hl-col div{width:62px;margin:2px auto;background:var(--navy)}
 .hl-col:last-child div{background:var(--gold)}
 .ha-head{text-align:center;color:var(--navy);margin:10px 0}
+.ha-block>.ha-head{display:none}.ha-pdf .ha-block>.ha-head,#printArea .ha-block>.ha-head{display:block}.ha-pdf .ha-block>.ha-only{display:none}
 .ha-block h3{color:var(--navy);border-bottom:3px solid var(--gold);padding-bottom:3px}
 .ha-ok{color:var(--navy);font-weight:700}.ha-bad{color:var(--red);font-weight:700}
 .ha-pdf{box-sizing:border-box!important;width:1040px;max-width:1040px!important;margin:0!important;border:0!important;box-shadow:none!important;background:#fff!important}
@@ -4746,6 +4808,18 @@ PAGE_AFTER.choose = el => {
 .lh>.lh-school{font-size:calc(1.6rem * var(--lh-scale,1))}
 .lh-ctl{margin:6px 0 0}
 .ha-only{display:none}.ha-pdf .ha-only{display:block}
+.ha-pdf .hl-grid{grid-template-columns:1fr 1fr!important}
+@media print{
+#printArea #haTeach,#printArea #haDept{border:0;box-shadow:none;padding:0;margin:0;background:#fff}
+#printArea #haTeach>h2,#printArea #haDept>h2,#printArea #haTeach>.ha-only,#printArea #haDept>.ha-only,#printArea #haTeach>.ha-head,#printArea #haDept>.ha-head{display:none}
+#printArea .ha-block{break-before:page;break-inside:auto}
+#printArea .ha-block .ha-only{display:block}
+#printArea .ha-block .tw{overflow:visible}
+#printArea .ha-block table{width:100%;min-width:0;font-size:11px}
+#printArea .ha-block th,#printArea .ha-block td{padding:4px;white-space:normal}
+#printArea .ha-block tr{break-inside:avoid}
+#printArea .hl-box{break-inside:avoid}
+}
 </style>
 <script id="letterhead-size">
 (() => {
