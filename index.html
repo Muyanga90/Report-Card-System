@@ -1666,6 +1666,9 @@ function makeStamp(name, dateISO, cfg) {
   return _stampCache[key] = c.toDataURL('image/png');
 }
 /* drag the date stamp anywhere on a report; the place is saved for all reports of the school. Double-click resets it. */
+const stampSize = cfg => Math.min(320, Math.max(60, +(cfg && cfg.size) || 150));
+/* inline !important so the saved size and place beat the layout's default stamp position */
+const stampCss = cfg => `width:${stampSize(cfg)}px!important` + (cfg && cfg.x != null ? `;left:${+cfg.x}%!important;top:${+cfg.y}%!important;right:auto!important;bottom:auto!important` : '');
 const canMoveStamp = img => img && S.stamp && S.profile && isAdmin() && can('edit_stamp') && img.closest('.rc') && !img.closest('#printArea');
 const keepStamp = () => guard(async () => { await saveStamp(S.stamp); toast('Stamp position saved'); });
 document.addEventListener('pointerdown', e => {
@@ -1674,16 +1677,16 @@ document.addEventListener('pointerdown', e => {
   const rc = img.closest('.rc'), r = rc.getBoundingClientRect(), b = img.getBoundingClientRect();
   const dx = e.clientX - b.left, dy = e.clientY - b.top; let pos = null;
   const move = ev => {
-    const clamp = v => Math.round(Math.max(0, Math.min(88, v)) * 100) / 100;
-    pos = { x: clamp((ev.clientX - dx - r.left) / r.width * 100), y: clamp((ev.clientY - dy - r.top) / r.height * 100) };
-    img.classList.add('moved'); Object.assign(img.style, { left: pos.x + '%', top: pos.y + '%', right: 'auto', bottom: 'auto', margin: '0' });
+    const clamp = (v, size, whole) => Math.round(Math.max(0, Math.min(100 - size / whole * 100, v)) * 100) / 100;
+    pos = { x: clamp((ev.clientX - dx - r.left) / r.width * 100, b.width, r.width), y: clamp((ev.clientY - dy - r.top) / r.height * 100, b.height, r.height) };
+    img.classList.add('moved'); img.style.cssText = stampCss({ ...S.stamp, ...pos });
   };
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (pos) { S.stamp = { ...S.stamp, ...pos }; keepStamp(); } };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 });
 document.addEventListener('dblclick', e => {
   const img = e.target.closest && e.target.closest('.stampbox'); if (!canMoveStamp(img)) return;
-  img.classList.remove('moved'); img.removeAttribute('style'); delete S.stamp.x; delete S.stamp.y; keepStamp();
+  img.classList.remove('moved'); delete S.stamp.x; delete S.stamp.y; img.style.cssText = stampCss(S.stamp); keepStamp();
 });
 const stampSrc = (cfg, school, issued) => !cfg || !cfg.on ? '' : (cfg.mode === 'image' && cfg.image ? cfg.image : makeStamp(school.name, issued, cfg));
 async function loadStamp(name) { try { const r = (await DB.select('site_images', { kind: 'stamp', title: name })).pop(); return jparse(r); } catch { return null; } }
@@ -1776,7 +1779,7 @@ const HZ = [['g', 'Republic of Zambia', 12, 8, 22], ['w', 'Ministry of Education
 const hzSize = (stamp, k) => (stamp && stamp.hz && stamp.hz[k]) || HZ.find(x => x[0] === k)[2];
 const hzAt = (stamp, k) => `style="font-size:${+hzSize(stamp, k)}px!important"`;
 function slipHTML(d) {
-  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" ${stamp.x != null ? `style="left:${+stamp.x}%;top:${+stamp.y}%;right:auto;bottom:auto;margin:0"` : ''}>` : '';
+  const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" style="${stampCss(stamp)}">` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
   const rowsH = subs.map((sn, i) => {
     const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
@@ -1817,6 +1820,8 @@ PAGE_FN.print = async () => {
   <select id="stMode"><option value="auto" ${!S.stamp || S.stamp.mode !== 'image' ? 'selected' : ''}>Automatic date stamp</option><option value="image" ${S.stamp && S.stamp.mode === 'image' ? 'selected' : ''}>My own stamp image</option></select>
   <select id="stCol">${optList([['#1b3a8f', 'Blue ink'], ['#6a1b9a', 'Purple ink'], ['#c62828', 'Red ink'], ['#222222', 'Black ink']], (S.stamp && S.stamp.color) || '#1b3a8f')}</select>
   <input id="stBot" placeholder="Bottom text" value="${esc((S.stamp && S.stamp.bottom) || (S.school.district ? S.school.district + ' District' : 'Ministry of Education'))}" style="min-width:200px"><input type="file" id="stFile" accept="image/*"><button class="btn gold" id="stSave">Save stamp</button>${S.stamp ? '<button class="btn danger" id="stDel">Remove stamp</button>' : ''}</div>
+  <div class="mt">${[['size', 'Stamp size', 60, 320, stampSize(S.stamp)], ['x', 'Move left or right', 0, 80, S.stamp && S.stamp.x != null ? S.stamp.x : 55], ['y', 'Move up or down', 0, 92, S.stamp && S.stamp.y != null ? S.stamp.y : 82]].map(([k, t, a, b, v]) => `<label class="row" style="align-items:center;margin-top:6px"><span style="min-width:150px">${t}</span><input type="range" data-st="${k}" min="${a}" max="${b}" value="${v}" style="flex:1;min-width:160px"></label>`).join('')}
+  <p class="muted">You can also drag the stamp on the report preview. Double-click it to put it back. Changes apply to every report card of this school.</p></div>
   <div class="row mt"><span class="muted">Preview:</span><img id="stPrev" class="stamp-prev" alt=""></div></div>` : ''}
   ${isAdmin() ? `<div class="card noprint"><div class="row"><b>Report card colour</b><select id="rcTheme">${optList([['emerald', 'Emerald and gold'], ['royal', 'Royal blue and sky'], ['maroon', 'Maroon and gold'], ['purple', 'Purple and amber']], (S.stamp && S.stamp.theme) || 'emerald')}</select><span class="muted">Click a comment heading on the report to rename it.</span></div>
   <div class="mt"><b>Heading text size</b>${HZ.map(([k, t]) => `<div class="row" style="margin-top:6px;align-items:center"><span style="min-width:170px">${t}</span><button type="button" class="btn ghost sm" data-hz="${k}" data-step="-1" aria-label="Smaller ${t}">A−</button><b data-hzv="${k}" style="min-width:44px;text-align:center">${hzSize(S.stamp, k)}</b><button type="button" class="btn ghost sm" data-hz="${k}" data-step="1" aria-label="Bigger ${t}">A+</button></div>`).join('')}</div></div>` : ''}
@@ -1825,7 +1830,7 @@ PAGE_FN.print = async () => {
 PAGE_AFTER.print = el => {
   const c = curClass(); if (!c) return;
   if ($('#stSave', el)) {
-    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img, x: S.stamp && S.stamp.x, y: S.stamp && S.stamp.y, tl: S.stamp && S.stamp.tl, hl: S.stamp && S.stamp.hl, theme: S.stamp && S.stamp.theme, hz: S.stamp && S.stamp.hz });
+    let img = S.stamp && S.stamp.image || null; const cfg = () => ({ on: $('#stOn', el).checked, mode: $('#stMode', el).value, color: $('#stCol', el).value, bottom: $('#stBot', el).value.trim(), image: img, x: S.stamp && S.stamp.x, y: S.stamp && S.stamp.y, size: S.stamp && S.stamp.size, tl: S.stamp && S.stamp.tl, hl: S.stamp && S.stamp.hl, theme: S.stamp && S.stamp.theme, hz: S.stamp && S.stamp.hz });
     const prev = () => { const g = cfg(); $('#stPrev', el).src = g.mode === 'image' && g.image ? g.image : makeStamp(S.school.name, $('#ct_iss', el).value, g); };
     ['stOn', 'stMode', 'stCol', 'stBot', 'ct_iss'].forEach(id => { const x = $('#' + id, el); x.oninput = x.onchange = prev; }); prev();
     $('#stFile', el).onchange = e => guard(async () => { const f = e.target.files[0]; if (!f) return; img = await imgToData(f, 320, 'image/png', 1); $('#stMode', el).value = 'image'; prev(); });
@@ -1845,6 +1850,20 @@ PAGE_AFTER.print = el => {
       $('#slipPrev').innerHTML = slipFor(c, rows.find(r => r.id === lid), rows, ct()); toast('Comment saved'); } });
   });
   const saveLook = async ch => { S.stamp = { ...(S.stamp || { on: false }), ...ch }; await saveStamp(S.stamp); toast('Saved'); route(); };
+  let stTimer;
+  $$('[data-st]', el).forEach(inp => inp.oninput = () => {
+    if (!isAdmin()) return;
+    const val = k => +$(`[data-st="${k}"]`, el).value;
+    S.stamp = { ...(S.stamp || { on: false }), ...(inp.dataset.st === 'size' ? { size: val('size') } : { x: val('x'), y: val('y') }) };
+    const img = $('#slipPrev .stampbox', el);
+    if (img) { img.classList.toggle('moved', S.stamp.x != null); img.style.cssText = stampCss(S.stamp); }
+    const school = S.school.id; clearTimeout(stTimer);
+    stTimer = setTimeout(() => guard(async () => {
+      if (S.school.id !== school) return; await saveStamp(S.stamp); toast('Stamp saved for all report cards');
+      const shown = $('#slipPrev [data-lid]', el), r = shown && rows.find(x => x.id === shown.dataset.lid);
+      if (r) $('#slipPrev', el).innerHTML = slipFor(c, r, rows, ct());
+    }), 600);
+  });
   let hzTimer;
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-hz]'); if (!b || !isAdmin()) return;
@@ -4808,6 +4827,7 @@ PAGE_AFTER.choose = el => {
 .lh>.lh-school{font-size:calc(1.6rem * var(--lh-scale,1))}
 .lh-ctl{margin:6px 0 0}
 .ha-only{display:none}.ha-pdf .ha-only{display:block}
+.slip.rc.a4f .hdbox:has(.stampbox.moved){position:static!important}
 .ha-pdf .hl-grid{grid-template-columns:1fr 1fr!important}
 @media print{
 #printArea #haTeach,#printArea #haDept{border:0;box-shadow:none;padding:0;margin:0;background:#fff}
