@@ -645,7 +645,12 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === 
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
 const pct = n => (n === null || n === undefined || n === '' || isNaN(n)) ? '' : Number(n).toFixed(1) + '%';
 const fmtDate = d => { if (!d) return ''; const x = new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')); return isNaN(x) ? '' : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
-const newAccessCode = sn => `P${String(sn || 0).padStart(3, '0')}-${100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000}`;
+/* school code + 8 random characters. In the live database unique-codes.sql assigns and enforces it country-wide. */
+const newAccessCode = schoolId => {
+  const sc = (S.schools || []).find(x => x.id === schoolId) || (S.school && S.school.id === schoolId ? S.school : null);
+  const prefix = (sc && sc.system_code) || 'S' + String(schoolId).replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase();
+  return prefix + '-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+};
 const fullName = l => `${l.surname || ''} ${l.forenames || ''}`.trim();
 const csvCell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const download = (name, text, type = 'text/csv') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
@@ -903,7 +908,7 @@ const DB = {
   },
   async insert(t, rows) {
     rows = Array.isArray(rows) ? rows : [rows];
-    if (t === 'learners') rows = rows.map(r => r.access_code ? r : { ...r, access_code: newAccessCode(r.sn) });
+    if (t === 'learners') rows = rows.map(r => r.access_code ? r : { ...r, access_code: newAccessCode(r.school_id) });
     if (!LIVE) {
       const out = rows.map(r => {
         const x = { id: uid(), created_at: new Date().toISOString(), ...r };
@@ -2179,7 +2184,7 @@ PAGE_FN.parents = async () => {
   /* Missing access codes are created once, 20 at a time in parallel (one learner after another made this page very slow) */
   const miss = learnersOf(c.id).filter(x => !x.access_code);
   for (let i = 0; i < miss.length; i += 20) await Promise.all(miss.slice(i, i + 20).map(async l => {
-    try { const saved = await DB.update('learners', l.id, { access_code: newAccessCode(l.sn) }); if (saved) l.access_code = saved.access_code; } catch (e) { console.warn('Access code not saved', e); }
+    try { const saved = await DB.update('learners', l.id, { access_code: newAccessCode(l.school_id) }); if (saved) l.access_code = saved.access_code; } catch (e) { console.warn('Access code not saved', e); }
   }));
   const cc = lsGet('lme_cc', '260'), msg = lsGet('lme_msg_pdf', DEFAULT_MSG);
   return head + `<div class="card noprint"><div class="grid2"><div class="field"><label>Country code (Zambia: 260, for +260)</label><input id="ccIn" value="${esc(cc)}"></div><div class="field"><label>Parent portal link (give this to parents)</label><input readonly value="${esc(portalLink())}" onclick="this.select()"></div></div>
@@ -3485,7 +3490,7 @@ const ADMIN_TAB = {
     <div class="card"><h2>Set-up checklist</h2>${steps.map(([ok, t, tab]) => `<div class="row" style="margin:6px 0"><span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Done' : 'To do'}</span> ${esc(t)} ${tab && !ok ? `<button class="btn ghost sm" data-tab="${tab}">Go</button>` : ''}</div>`).join('')}</div>`;
   },
   schools: async () => `<div class="card"><div class="row" style="margin-bottom:8px"><button class="btn gold" id="addS">+ Add school</button><button class="btn ghost" id="impS">Type or upload schools</button><span class="muted">Only the Ministry administrator can add or delete schools.</span></div><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>EMIS CODE</th><th>PROVINCE</th><th>DISTRICT</th><th>HEAD TEACHER</th><th>STATUS</th><th></th></tr></thead><tbody>
-    ${S.schools.map(s => `<tr class="${S.school && s.id === S.school.id ? 'on-class' : ''}"><td><b>${esc(s.name)}</b></td><td>${esc(s.code)}</td><td>${esc(s.province)}</td><td>${esc(s.district)}</td><td>${esc(s.head_teacher)}</td><td><span class="pill ${s.active ? 'ok' : 'mute'}">${s.active ? 'Active' : 'Inactive'}</span></td>
+    ${S.schools.map(s => `<tr class="${S.school && s.id === S.school.id ? 'on-class' : ''}"><td><b>${esc(s.name)}</b>${s.system_code ? `<br><code>${esc(s.system_code)}</code>` : ''}</td><td>${esc(s.code)}</td><td>${esc(s.province)}</td><td>${esc(s.district)}</td><td>${esc(s.head_teacher)}</td><td><span class="pill ${s.active ? 'ok' : 'mute'}">${s.active ? 'Active' : 'Inactive'}</span></td>
     <td><button class="btn ghost sm" data-open="${s.id}">Open</button> <button class="btn ghost sm" data-fa="${s.id}">Free access</button> <button class="btn ghost sm" data-es="${s.id}">Edit</button> <button class="btn danger sm" data-ds="${s.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No schools yet. Add the first one.</td></tr>'}</tbody></table></div></div>`,
   free: async () => {
     await loadFree(); const sch = id => S.schools.find(x => x.id === id) || {}, given = new Set(FREE.map(f => f.user_id));
@@ -3753,7 +3758,7 @@ function renderPublicCalendar() {
 }
 function renderTransferRequest() {
   pubShell(`${pubBar('Termly Report Form System')}<div class="pubcard"><h1>Request a learner transfer</h1><p class="muted" style="margin-top:0">Fill in the form. Your child's school administrator receives the request and will contact you. The head teacher issues the transfer certificate once the transfer is approved.</p>
-    <div class="field"><label>Learner's private access code *</label><input id="rq_code" placeholder="P001-12345" autocomplete="off"></div>
+    <div class="field"><label>Learner's private access code *</label><input id="rq_code" placeholder="SCH00001-1A2B3C4D" autocomplete="off"></div>
     <div class="grid2"><div class="field"><label>Parent / guardian name *</label><input id="rq_name"></div><div class="field"><label>Your phone number *</label><input id="rq_phone" inputmode="tel"></div>
     <div class="field"><label>School transferring to *</label><input id="rq_to"></div><div class="field"><label>District / province of that school</label><input id="rq_dist"></div></div>
     <div class="field"><label>Reason for the transfer</label><textarea id="rq_why"></textarea></div>
@@ -3835,11 +3840,11 @@ function periodOptions(prev) {
 function renderParentPortal() {
   const prev = {};
   $('#root').innerHTML = `<div class="auth" style="align-items:flex-start"><div style="width:min(820px,100%)"><div class="box" style="width:100%;margin:0 auto 16px"><div class="logo"><small>REPUBLIC OF ZAMBIA · MINISTRY OF EDUCATION</small><h1>Parent / Guardian Result Slip</h1></div>
-  <div id="nboard"></div><p class="muted center">Enter the private access code you were given for your child.</p><div class="grid2"><div class="field"><label>Access code</label><input id="pc" placeholder="P001-12345" autocomplete="off"></div><div class="field"><label>Which results?</label><select id="pper">${periodOptions(prev)}</select></div></div>
+  <div id="nboard"></div><p class="muted center">Enter the private access code you were given for your child.</p><div class="grid2"><div class="field"><label>Access code</label><input id="pc" placeholder="SCH00001-1A2B3C4D" autocomplete="off"></div><div class="field"><label>Which results?</label><select id="pper">${periodOptions(prev)}</select></div></div>
   <button class="btn gold" id="pgo" style="width:100%">View result slip</button><p id="pmsg" class="center muted"></p><p class="center" style="margin:0"><a href="#/calendar">School calendar</a> &middot; <a href="#" id="pback">&larr; Back to main menu</a></p></div><div id="pout"></div></div></div>`;
   $('#pback').onclick = e => { e.preventDefault(); if (S.profile) { location.hash = ''; enterApp(S.profile); } else location.hash = '#/menu'; };
   $('#pgo').onclick = () => guard(async () => {
-    const code = $('#pc').value.trim(), [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
+    const code = $('#pc').value.trim().toUpperCase(), [term, year] = $('#pper').value.split('|').map(Number); lsSet('lme_parent', { term, year }); if (!code) { $('#pmsg').textContent = 'Enter the access code you were given'; return; }
     { const lk = secLocked(); if (lk) { $('#pmsg').textContent = `Too many wrong codes. Try again in ${lk} minute(s).`; return; } }
     $('#pmsg').textContent = 'Checking…'; const d = await DB.parentLookup(code, term, year);
     if (!d) { secFail('parent portal', 'access-code'); $('#pmsg').innerHTML = '<span class="res-bad">INVALID CODE – please check it and try again</span>'; $('#pout').innerHTML = ''; return; }
