@@ -717,7 +717,7 @@ function printHTML(html) { if (role() === 'teacher' && /^#\/print/.test(location
 const S = {
   profile: null, school: null, schools: [], staff: [], classes: [], subjects: [], learners: [], scale: [],
   classTerms: [], transfers: [], results: new Map(), allResults: null,
-  ctx: Object.assign({ classId: null, term: 3, year: new Date().getFullYear() }, lsGet('lme_ctx', {}))
+  ctx: (c => +c.year >= 2027 ? c : { ...c, term: 1, year: Math.max(2027, new Date().getFullYear()) })(Object.assign({ classId: null, term: 1, year: Math.max(2027, new Date().getFullYear()) }, lsGet('lme_ctx', {})))
 };
 const role = () => S.profile && S.profile.role;
 const isDO = () => role() === 'district_admin', isMin = () => role() === 'ministry_admin', isPO = () => role() === 'province_admin', isOver = () => isDO() || isPO() || isMin();
@@ -856,7 +856,7 @@ const computedClass = (cid, map) => { const c = S.classes.find(x => x.id === cid
 
 /* ---------------- DEMO DATA (browser only; used when Supabase is not configured) ---------------- */
 function seedDemo() {
-  const T = '2026-01-01T00:00:00Z';
+  const T = '2027-01-01T00:00:00Z';
   const sch = [
     { id: 's1', name: 'Chelston Secondary School', code: 'LSK-0001', province: 'Lusaka', district: 'Lusaka', head_teacher: 'Mr. Wambinji', phone: '', email: '', address: '', pass_mark: 40, min_pass_rate: .5, active: true, created_at: T },
     { id: 's2', name: 'Munali Girls Secondary School', code: 'LSK-0002', province: 'Lusaka', district: 'Lusaka', head_teacher: 'Mrs. Phiri', pass_mark: 40, min_pass_rate: .5, active: true, created_at: T },
@@ -882,13 +882,13 @@ function seedDemo() {
   gold.forEach(([sex, marks], i) => {
     const id = 'l' + (i + 1);
     learners.push({ id, school_id: 's1', class_id: 'c1', sn: i + 1, surname: 'DEMO', forenames: 'LEARNER ' + String(i + 1).padStart(2, '0'), sex, guardian_name: 'Guardian ' + (i + 1), guardian_phone: '09' + (76282600 + i), guardian_email: '', access_code: `P${String(i + 1).padStart(3, '0')}-${37470 + i * 7}`, status: 'ACTIVE' });
-    marks.forEach((m, k) => results.push({ id: uid(), school_id: 's1', learner_id: id, subject_id: `c1_s${k + 1}`, term: 3, year: 2026, mark: m === 'AB' ? null : m, absent: m === 'AB' }));
+    marks.forEach((m, k) => results.push({ id: uid(), school_id: 's1', learner_id: id, subject_id: `c1_s${k + 1}`, term: 1, year: 2027, mark: m === 'AB' ? null : m, absent: m === 'AB' }));
   });
-  const classTerms = [{ id: uid(), school_id: 's1', class_id: 'c1', term: 3, year: 2026, next_term_opens: '2027-01-12', date_issued: '2026-11-13' }];
+  const classTerms = [{ id: uid(), school_id: 's1', class_id: 'c1', term: 1, year: 2027, next_term_opens: '2027-05-10', date_issued: '2027-04-09' }];
   return { schools: sch, profiles, grading_scale: scale, classes, class_subjects: subjects, learners, results, class_terms: classTerms, transfers: [], audit_log: [] };
 }
 let demo = null;
-function demoLoad() { demo = lsGet('lme_demo_v2', null); if (!demo) { demo = seedDemo(); demoSave(); } if (!demo.subscriptions) { demo.subscriptions = []; demoSave(); } if (!demo.site_images) { demo.site_images = []; demoSave(); } if (!demo.transfer_requests) { demo.transfer_requests = []; demoSave(); } if (!demo.profiles.find(p => p.id === 'd1')) { demo.profiles.push({ id: 'd1', email: 'district@demo.zm', full_name: 'District Education Officer', role: 'district_admin', school_id: 's1', active: true, created_at: '2026-01-01T00:00:00Z' }); demoSave(); } }
+function demoLoad() { demo = lsGet('lme_demo_v2', null); if (!demo) { demo = seedDemo(); demoSave(); } if (!demo.subscriptions) { demo.subscriptions = []; demoSave(); } if (!demo.site_images) { demo.site_images = []; demoSave(); } if (!demo.transfer_requests) { demo.transfer_requests = []; demoSave(); } if (!demo.profiles.find(p => p.id === 'd1')) { demo.profiles.push({ id: 'd1', email: 'district@demo.zm', full_name: 'District Education Officer', role: 'district_admin', school_id: 's1', active: true, created_at: '2027-01-01T00:00:00Z' }); demoSave(); } }
 const demoSave = () => lsSet('lme_demo_v2', demo);
 const matches = (r, f) => Object.entries(f).every(([k, v]) => (v && typeof v === 'object' && v.in) ? v.in.includes(r[k]) : r[k] === v);
 
@@ -1182,11 +1182,12 @@ function ctxBar({ noClass } = {}) {
   const cs = S.classes.map(c => `<option value="${c.id}" ${c.id === S.ctx.classId ? 'selected' : ''}>${esc(classLabel(c))}</option>`).join('');
   return `<div class="ctxbar noprint">${noClass ? '' : `<label>Class<select id="cx_class">${cs || '<option value="">(no classes)</option>'}</select></label>`}
   <label>Term<select id="cx_term">${[1, 2, 3].map(t => `<option ${t === +S.ctx.term ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-  <label>Year<input id="cx_year" type="number" min="2000" max="2100" value="${S.ctx.year}" style="width:90px"></label></div>`;
+  <label>Year<input id="cx_year" type="number" min="2027" max="2100" value="${S.ctx.year}" style="width:90px"></label></div>`;
 }
 document.addEventListener('change', async e => {
   if (!['cx_class', 'cx_term', 'cx_year'].includes(e.target.id)) return;
-  if (e.target.id === 'cx_class') S.ctx.classId = e.target.value; if (e.target.id === 'cx_term') S.ctx.term = +e.target.value; if (e.target.id === 'cx_year') S.ctx.year = +e.target.value || S.ctx.year;
+  if (e.target.id === 'cx_class') S.ctx.classId = e.target.value; if (e.target.id === 'cx_term') S.ctx.term = +e.target.value; if (e.target.id === 'cx_year') S.ctx.year = Math.max(2027, +e.target.value || S.ctx.year);
+  if (e.target.id === 'cx_year') e.target.value = S.ctx.year;
   saveCtx(); S.allResults = null; await guard(async () => { await loadResults(); route(); });
 });
 window.addEventListener('DOMContentLoaded', boot);
@@ -1795,6 +1796,47 @@ document.addEventListener('pointerdown', e => {
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (pos) { S.stamp = { ...(S.stamp || { on: false }), coa: { ...coaPos(S.stamp), ...pos } }; guard(async () => { await saveStamp(S.stamp); toast('Coat of arms position saved'); }); } };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 });
+/* Yearly clear-out: results are kept for one year (three terms). In a new year the administrator is shown
+   the old records, a backup file is downloaded, and they are then deleted. Nothing is deleted before 2027. */
+const OLD_TABLES = ['results', 'assessment_marks', 'report_comments', 'class_terms'];
+async function oldRecords(school, year) {
+  const found = {};
+  for (const t of OLD_TABLES) found[t] = (await DB.select(t, { school_id: school })).filter(r => r.year != null && +r.year < year);
+  return found;
+}
+function backupOld(found, year) {
+  const who = id => { const l = S.learners.find(x => x.id === id); return l ? fullName(l) : id || ''; };
+  const sub = id => { const x = S.subjects.find(v => v.id === id); return x ? x.name : id || ''; };
+  const cell = v => { const t = String(v ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
+  const lines = [['Record', 'Year', 'Term', 'Learner', 'Subject', 'Test', 'Mark', 'Comment', 'Next term opens', 'Date issued']];
+  OLD_TABLES.forEach(t => found[t].forEach(r => lines.push([t, r.year, r.term, who(r.learner_id), sub(r.subject_id), r.kind, r.absent ? 'AB' : r.mark, r.body, r.next_term_opens, r.date_issued])));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = `results-backup-before-${year}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function deleteOld(found) {
+  for (const t of OLD_TABLES) {
+    const ids = found[t].map(r => r.id);
+    if (!ids.length) continue;
+    if (!LIVE) { demo[t] = demo[t].filter(r => !ids.includes(r.id)); demoSave(); continue; }
+    for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.from(t).delete().in('id', ids.slice(i, i + 200)); if (error) throw error; }
+  }
+}
+let oldChecked = '';
+async function checkOldResults() {
+  const year = new Date().getFullYear(), school = S.school && S.school.id;
+  if (year < 2027 || !school || !S.profile || !isAdmin() || oldChecked === school + year) return;
+  const found = await oldRecords(school, year), total = OLD_TABLES.reduce((n, t) => n + found[t].length, 0);
+  oldChecked = school + year;
+  if (!total) return;
+  modal({ title: `New year ${year}: clear old results`, ok: 'Download backup and delete', body: `<p><b>${total}</b> records from before ${year} are due to be deleted. A backup file is downloaded first. Deleting cannot be undone.</p>`, onOk: async () => {
+    if (S.school.id !== school) return;
+    backupOld(found, year); await deleteOld(found);
+    const left = await oldRecords(school, year), n = OLD_TABLES.reduce((a, t) => a + left[t].length, 0);
+    S.allResults = null; await loadResults();
+    if (n) return toast(`${n} old records could not be deleted. Check the delete permissions in Supabase.`, true);
+    await DB.audit('results.yearly_delete', `${total} records before ${year}`); toast('Old results deleted'); route();
+  } });
+}
 function slipHTML(d) {
   const { school, form, cls, classTeacher, learner, subs, comp, scale, term, year, next, issued, head, stamp } = d; const stSrc = stampSrc(stamp, school, issued), stampImg = stSrc ? `<img class="stampbox${stamp.x != null ? ' moved' : ''}" src="${stSrc}" alt="" draggable="false" style="${stampCss(stamp)}">` : '';
   const st = d.stats || { sat: [], avg: [] }, asm = d.asm, weak = [];
@@ -3831,7 +3873,7 @@ function landingHero(m, cta) {
       <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>REPORT FORM SYSTEM</span></div>
         <h1>Welcome to the Results Portal</h1><p class="tag">Where every result opens a door.</p></header>
       <div class="ls-body"><h2>Free Education, Equal Opportunity</h2>
-<p>In June 2026, the Zambian Government signed into law the right to free public education for every Zambian child.</p>
+<p>The Zambian Government signed into law the right to free public education for every Zambian child.</p>
 <p>No child should miss out on education because of financial difficulties. Every child deserves an equal opportunity to learn and succeed.</p>
 <h2>Why Results Matter</h2><p>Results help everyone understand progress and identify areas for improvement.</p>
 <dl><div><dt>Learners</dt><dd>Understand their performance.</dd></div><div><dt>Parents</dt><dd>Track their children’s progress.</dd></div><div><dt>Schools</dt><dd>Improve teaching and learning.</dd></div></dl>
@@ -3943,10 +3985,10 @@ function startQuotes() {
 }
 
 /* ============ PARENT PORTAL (no login) ============ */
-/* Terms of this year and last year; Zambian terms: Jan–Apr, May–Aug, Sep–Dec */
+/* Only this year's terms are kept (starting 2027). Zambian terms: Jan–Apr, May–Aug, Sep–Dec */
 function periodOptions(prev) {
-  const now = new Date(), y = now.getFullYear(), cur = Math.floor(now.getMonth() / 4) + 1, list = [[cur, y]];
-  for (const yr of [y, y - 1]) for (const t of [3, 2, 1]) if (yr < y || t < cur) list.push([t, yr]);
+  const now = new Date(), y = Math.max(2027, now.getFullYear()), cur = now.getFullYear() < 2027 ? 1 : Math.floor(now.getMonth() / 4) + 1;
+  const list = [3, 2, 1].filter(t => t <= cur).map(t => [t, y]);
   const want = list.some(([t, yr]) => t === +prev.term && yr === +prev.year) ? `${+prev.term}|${+prev.year}` : `${cur}|${y}`;
   return list.map(([t, yr], i) => `<option value="${t}|${yr}" ${`${t}|${yr}` === want ? 'selected' : ''}>${i ? '' : 'Current term: '}Term ${t}, ${yr}</option>`).join('');
 }
@@ -4799,18 +4841,18 @@ PAGE_AFTER.choose = el => {
     if (!S.school) return false;
     try {
       const read = async action => (await DB.select('audit_log', { school_id: S.school.id, action })).map(r => { try { return { ...JSON.parse(r.detail), at: r.at }; } catch { return null; } });
-      const last = [...await read('school.period'), ...await read('school.window')].filter(x => x && x.term && x.year).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop();
+      const last = [...await read('school.period'), ...await read('school.window')].filter(x => x && x.term && +x.year >= 2027).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop();
       const key = last ? [S.school.id, last.term, last.year, last.at].join('|') : '';
       if (!key || key === applied) return false;
       applied = key; S.ctx.term = +last.term; S.ctx.year = +last.year; S.allResults = null; S._allKey = null; saveCtx(); return true;
     } catch (e) { console.warn('Current term not loaded', e); return false; }
   }
   const load = loadSchoolData;
-  loadSchoolData = async (...a) => { await applyPeriod(); return load(...a); };
+  loadSchoolData = async (...a) => { await applyPeriod(); const out = await load(...a); setTimeout(() => checkOldResults().catch(e => console.warn('Old results not checked', e)), 2500); return out; };
   const termCard = async () => {
     const t = +S.ctx.term, y = +S.ctx.year, n = await loadNotice(S.school.name), same = n && +n.term === t && +n.year === y;
     return `<div class="card noprint"><h2>Term for results entry</h2><p>Now showing <b>Term ${t}, ${y}</b>. Parents: <b>${same ? (n.open ? 'results released' : 'results held back') : 'no release notice for this term'}</b>.</p>
-    <div class="field"><label>Year</label><input type="number" id="tmYear" min="2000" max="2100" value="${y}"></div>
+    <div class="field"><label>Year</label><input type="number" id="tmYear" min="2027" max="2100" value="${y}"></div>
     <div class="tm-btns" style="display:flex;flex-wrap:wrap;gap:8px">${[1, 2, 3].map(x => `<button type="button" class="btn gold" data-enter="${x}">Enter Term ${x} results</button>`).join('')}</div>
     <p style="margin-bottom:0"><button type="button" class="btn ghost" data-release="1">Release Term ${t}, ${y} to parents</button> <button type="button" class="btn ghost" data-release="0">Hold back from parents</button></p></div>`;
   };
