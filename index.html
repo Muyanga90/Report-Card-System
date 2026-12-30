@@ -1225,7 +1225,7 @@ const optList = (arr, sel, blank) => (blank ? `<option value="">${blank}</option
 const teacherOpts = sel => optList(S.staff.filter(p => p.active).map(p => [p.id, p.full_name || p.email]), sel, '— none —');
 const pageHead = (t, sub, extra = '') => `<div class="page-h noprint"><div><h1>${t}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="sp"></div>${extra}</div>`;
 const needClass = () => role() === 'teacher' ? '<div class="card"><h2>No class yet</h2><p>Ask your school administrator to set up classes and subjects.</p></div>' : `<div class="card"><h2>No class yet</h2><p>Create a class first in <a href="#/classes">Classes</a>, then add its subjects in <a href="#/staff">Staff &amp; Subjects</a>.</p></div>`;
-const schoolHeader = () => `<div class="center" style="color:var(--navy);margin-bottom:8px"><b>REPUBLIC OF ZAMBIA</b><br>MINISTRY OF EDUCATION${S.school.district ? '<br>' + esc(S.school.district.toUpperCase()) + ' DISTRICT' : ''}<br><b style="font-size:1.15rem">${esc((S.school.name || '').toUpperCase())}</b></div>`;
+const schoolHeader = () => `<div class="lh"><div>REPUBLIC OF ZAMBIA</div><div>MINISTRY OF EDUCATION</div>${S.school.district ? `<div>${esc(S.school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="lh-school">${esc((S.school.name || '').toUpperCase())}</div><p class="lh-ctl noprint"><button type="button" class="btn ghost sm" data-lh="-1" aria-label="Smaller heading text">A−</button> <button type="button" class="btn ghost sm" data-lh="1" aria-label="Bigger heading text">A+</button></p></div>`;
 const resCell = r => `<span class="${r.achieved ? 'res-ok' : 'res-bad'}">${r.achieved ? RES_OK : RES_NO}</span>`;
 const bar = (label, v, cls = '') => `<div class="bar"><div class="lb" title="${esc(label)}">${esc(label)}</div><div class="tr"><div class="fl ${cls}" style="width:${Math.max(0, Math.min(100, v || 0))}%"></div></div><div class="v">${v == null ? '–' : v.toFixed(1) + '%'}</div></div>`;
 const gradeCls = m => { if (m === 'AB') return 'ab'; const g = gradeOf(m, scaleArr()); return g ? 'g' + Math.min(g, 5) : ''; };
@@ -1887,7 +1887,7 @@ async function highlightsHTML() {
     const rows = per.filter(x => +x.c.form === f && x.marked).flatMap(x => x.rows), s = rows.filter(r => r.sat > 0), p = s.filter(r => r.achieved).length;
     return `<tr><td><b>Form ${f}</b></td><td class="n">${per.filter(x => +x.c.form === f).reduce((a, x) => a + x.rows.length, 0)}</td><td class="n">${s.length}</td><td class="n">${p}</td><td class="n">${pc(p, s.length)}</td><td class="n">${s.length - p}</td><td class="n">${rest(p, s.length)}</td><td class="n">${rows.length - s.length}</td></tr>`;
   }).join('');
-  return `<div class="card hl" id="haAll"><div class="row noprint" style="margin-bottom:8px">${haBtn('haAll')}</div><div class="hl-title">${S.ctx.year} Form 1–4 results analysis<small>${esc(S.school.name)} · Term ${S.ctx.term}</small></div>
+  return `<div class="card hl" id="haAll"><div class="row noprint" style="margin-bottom:8px">${haBtn('haAll')}</div><div class="ha-only">${schoolHeader()}</div><div class="hl-title">Term ${S.ctx.term}, ${S.ctx.year} analysis report<small>Form 1–4 results analysis</small></div>
   <div class="hl-grid"><div>${box(1, 'Registered candidates', trio(reg, share(reg)))}${box(2, 'Candidates who sat', trio(sat, share(sat)))}
   ${box(4, 'Achieved vs not achieved', `<div class="hl-split">${side('ok', 'Competences achieved', pass)}${side('bad', 'Competences not achieved', fail)}</div>`)}</div>
   <div>${box(3, `Progression rate (${S.ctx.year})`, `<div class="hl-bars">${col(prev, S.ctx.year - 1)}${col(rate, S.ctx.year)}</div><p class="hl-change">${change}</p>`)}
@@ -1902,7 +1902,7 @@ async function highlightsHTML() {
 const HA = { t: 'all', d: 'all' };
 const canHA = () => canDL() || role() === 'teacher'; /* analysis PDFs only */
 const haBtn = id => canHA() ? `<button type="button" class="btn gold noprint" data-hapdf="${id}">Download PDF</button>` : '';
-const haHead = title => `<div class="ha-head"><b>${esc(S.school.name)}</b><br>${title} · Form 1–4 · Term ${S.ctx.term}, ${S.ctx.year}</div>`;
+const haHead = title => `<div class="ha-only">${schoolHeader()}</div><div class="ha-head"><b>Term ${S.ctx.term}, ${S.ctx.year} analysis report</b><br>${title} · Form 1–4</div>`;
 function haData() {
   const scl = scaleArr();
   return S.classes.filter(c => +c.form >= 1 && +c.form <= 4).sort((a, b) => (+a.form - +b.form) || natSort(a.name, b.name)).flatMap(c => {
@@ -1924,7 +1924,7 @@ function haTable(list, withTeacher) {
 async function staffDeptHTML() {
   await loadDepts();
   const data = haData();
-  if (!data.length) return '';
+  if (!S.classes.some(c => +c.form >= 1 && +c.form <= 4)) return '';
   const U = n => String(n || '').trim().toUpperCase();
   /* teachers */
   let tids = [...new Set(data.map(r => r.s.teacher_id).filter(Boolean))].sort((a, b) => natSort(staffName(a), staffName(b)));
@@ -1940,7 +1940,7 @@ async function staffDeptHTML() {
   const loose = data.filter(r => !deptOf(r));
   if (HA.d === 'all' && loose.length) dBlocks += `<div class="ha-block"><h3>Not assigned to a department</h3>${haTable(loose, true)}</div>`;
   const pick = (id, all, opts, cur) => `<select class="noprint" id="${id}"><option value="all">${all}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
-  return `<div class="card" id="haTeach"><h2>Individual teacher analysis</h2><div class="row noprint">${pick('haT', 'All teachers', tids.map(id => [id, staffName(id) || '(unnamed)']), HA.t)}${haBtn('haTeach')}</div>${haHead('Teacher analysis')}${tBlocks || '<p class="muted">No subjects have a teacher assigned.</p>'}</div>
+  return `<div class="card" id="haTeach"><h2>Individual teacher analysis</h2><div class="row noprint">${pick('haT', 'All teachers', tids.map(id => [id, staffName(id) || '(unnamed)']), HA.t)}${haBtn('haTeach')}</div>${haHead('Teacher analysis')}${tBlocks || '<p class="muted">No marks entered yet for this term, or no subject teachers assigned.</p>'}</div>
   <div class="card" id="haDept"><h2>Department analysis</h2><div class="row noprint">${pick('haD', 'All departments', shown.map(d => [d.id, d.name]), HA.d)}${haBtn('haDept')}</div>${haHead('Department analysis')}${dBlocks || '<p class="muted">No departments to show.</p>'}</div>`;
 }
 async function haPDF(id) {
@@ -4666,9 +4666,88 @@ PAGE_AFTER.choose = el => {
 .ha-head{text-align:center;color:var(--navy);margin:10px 0}
 .ha-block h3{color:var(--navy);border-bottom:3px solid var(--gold);padding-bottom:3px}
 .ha-ok{color:var(--navy);font-weight:700}.ha-bad{color:var(--red);font-weight:700}
-.ha-pdf{width:1040px;margin:0!important;border:0!important;box-shadow:none!important;background:#fff!important}
+.ha-pdf{box-sizing:border-box!important;width:1040px;max-width:1040px!important;margin:0!important;border:0!important;box-shadow:none!important;background:#fff!important}
 .ha-pdf .tw{overflow:visible!important}.ha-pdf table{width:100%!important;min-width:0!important;font-size:11px}
 .ha-pdf th,.ha-pdf td{padding:4px!important;white-space:normal!important}
 .hl-change{margin:8px 0 0;padding:8px;text-align:center;font-weight:700;border-radius:6px;background:var(--green-l)}
 </style>
+<script id="school-period">
+/* The school's current term and year: set by administration (here or with the result entry dates).
+   Everyone's screens switch to it; an older term can still be chosen by hand. Kept in audit_log, so no new table. */
+(() => {
+  let applied = '';
+  async function applyPeriod() {
+    if (!S.school) return false;
+    try {
+      const read = async action => (await DB.select('audit_log', { school_id: S.school.id, action })).map(r => { try { return { ...JSON.parse(r.detail), at: r.at }; } catch { return null; } });
+      const last = [...await read('school.period'), ...await read('school.window')].filter(x => x && x.term && x.year).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop();
+      const key = last ? [S.school.id, last.term, last.year, last.at].join('|') : '';
+      if (!key || key === applied) return false;
+      applied = key; S.ctx.term = +last.term; S.ctx.year = +last.year; S.allResults = null; S._allKey = null; saveCtx(); return true;
+    } catch (e) { console.warn('Current term not loaded', e); return false; }
+  }
+  const load = loadSchoolData;
+  loadSchoolData = async (...a) => { await applyPeriod(); return load(...a); };
+  const termCard = async () => {
+    const t = +S.ctx.term, y = +S.ctx.year, n = await loadNotice(S.school.name), same = n && +n.term === t && +n.year === y;
+    return `<div class="card noprint"><h2>Term for results entry</h2><p>Now showing <b>Term ${t}, ${y}</b>. Parents: <b>${same ? (n.open ? 'results released' : 'results held back') : 'no release notice for this term'}</b>.</p>
+    <div class="field"><label>Year</label><input type="number" id="tmYear" min="2000" max="2100" value="${y}"></div>
+    <div class="tm-btns" style="display:flex;flex-wrap:wrap;gap:8px">${[1, 2, 3].map(x => `<button type="button" class="btn gold" data-enter="${x}">Enter Term ${x} results</button>`).join('')}</div>
+    <p style="margin-bottom:0"><button type="button" class="btn ghost" data-release="1">Release Term ${t}, ${y} to parents</button> <button type="button" class="btn ghost" data-release="0">Hold back from parents</button></p></div>`;
+  };
+  ['analysis', 'stats', 'ranking', 'schedule', 'results', 'mymarks', 'print', 'panel'].forEach(k => {
+    const page = PAGE_FN[k]; if (!page) return;
+    PAGE_FN[k] = async (...a) => {
+      if (await applyPeriod()) await loadResults();
+      const html = await page(...a);
+      return isAdmin() && ['results', 'analysis', 'panel'].includes(k) ? await termCard() + html : html;
+    };
+  });
+  const setNotice = async (term, year, open) => {
+    for (const o of await DB.select('site_images', { kind: 'parent_notice', title: S.school.name })) await DB.remove('site_images', o.id);
+    await DB.insert('site_images', { kind: 'parent_notice', title: S.school.name, data: JSON.stringify({ open, term, year, message: noticeDefault(open, term, year), updated: new Date().toISOString() }) });
+  };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-enter],[data-release]'); if (!b || !isAdmin()) return;
+    if (b.dataset.enter) {
+      const term = +b.dataset.enter, year = +($('#tmYear') || {}).value || +S.ctx.year;
+      return modal({ title: `Enter Term ${term}, ${year} results`, body: `<p>Every staff screen will switch to Term ${term}, ${year}. Parents will not see this term until you release it.</p>`, ok: 'Start', onOk: () => guard(async () => {
+        const n = await loadNotice(S.school.name), released = n && n.open && +n.term === term && +n.year === year;
+        if (!released) await setNotice(term, year, false); /* hold first: if this is refused, nothing switches */
+        await DB.insert('audit_log', { user_id: S.profile.id, school_id: S.school.id, action: 'school.period', detail: JSON.stringify({ v: 1, term, year }), at: new Date().toISOString() });
+        await applyPeriod(); await loadResults(); toast(`Now entering Term ${term}, ${year} results`);
+        if (location.hash === '#/results') route(); else location.hash = '#/results';
+      }) });
+    }
+    const open = b.dataset.release === '1', term = +S.ctx.term, year = +S.ctx.year;
+    modal({ title: `${open ? 'Release' : 'Hold back'} Term ${term}, ${year}`, body: `<p>${open ? 'Parents will be able to view and download these results. Check that all marks are entered and correct first.' : 'Parents will see that these results are not yet out.'}</p>`, ok: open ? 'Release' : 'Hold back', onOk: () => guard(async () => { await setNotice(term, year, open); toast(open ? 'Results released to parents' : 'Results held back'); route(); }) });
+  });
+  /* parent portal: offer the released term even if the calendar has not reached it */
+  document.addEventListener('change', e => { if (e.target.id === 'pper') e.target.dataset.touched = '1'; });
+  const board = parentBoard;
+  parentBoard = async pick => {
+    await board(pick);
+    const sel = $('#pper'); if (!sel) return;
+    const all = await loadNotices(), name = pick || lsGet('lme_parent_school', null), mine = all.find(n => n.school === name) || (all.length === 1 ? all[0] : null);
+    all.filter(n => n.open).forEach(n => { const v = `${+n.term}|${+n.year}`; if (![...sel.options].some(o => o.value === v)) sel.add(new Option(`Term ${n.term}, ${n.year}`, v), 0); });
+    if (mine && mine.open && !sel.dataset.touched) sel.value = `${+mine.term}|${+mine.year}`;
+  };
+})();
+</script>
+<style>
+/* letterhead: big bold capitals, size adjustable with A− / A+ */
+.lh{text-align:center;color:var(--navy);font-weight:800;line-height:1.3;margin-bottom:8px;overflow-wrap:break-word}
+.lh>div{font-size:calc(1.3rem * var(--lh-scale,1))}
+.lh>.lh-school{font-size:calc(1.6rem * var(--lh-scale,1))}
+.lh-ctl{margin:6px 0 0}
+.ha-only{display:none}.ha-pdf .ha-only{display:block}
+</style>
+<script id="letterhead-size">
+(() => {
+  let size = 1;
+  const set = v => { size = Math.min(1.6, Math.max(0.6, Math.round(v * 10) / 10)); document.documentElement.style.setProperty('--lh-scale', size); };
+  try { set(+localStorage.getItem('lme_lh') || 1); } catch { set(1); }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-lh]'); if (!b) return; set(size + 0.1 * +b.dataset.lh); try { localStorage.setItem('lme_lh', size); } catch { } });
+})();
+</script>
 </body></html>
