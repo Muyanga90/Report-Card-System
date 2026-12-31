@@ -628,7 +628,7 @@ const PROVINCES = ['Central','Copperbelt','Eastern','Luapula','Lusaka','Muchinga
 const DISTRICTS = {"Central": ["Chibombo", "Chisamba", "Chitambo", "Kabwe", "Kapiri Mposhi", "Luano", "Mkushi", "Mumbwa", "Ngabwe", "Serenje", "Shibuyunji"], "Copperbelt": ["Chililabombwe", "Chingola", "Kalulushi", "Kitwe", "Luanshya", "Lufwanyama", "Masaiti", "Mpongwe", "Mufulira", "Ndola"], "Eastern": ["Chadiza", "Chama", "Chasefu", "Chipangali", "Chipata", "Kasenengwa", "Katete", "Lumezi", "Lundazi", "Lusangazi", "Mambwe", "Nyimba", "Petauke", "Sinda", "Vubwi"], "Luapula": ["Chembe", "Chiengi", "Chifunabuli", "Chipili", "Kawambwa", "Lunga", "Mansa", "Milenge", "Mwansabombwe", "Mwense", "Nchelenge", "Samfya"], "Lusaka": ["Chilanga", "Chongwe", "Kafue", "Luangwa", "Lusaka", "Rufunsa"], "Muchinga": ["Chinsali", "Isoka", "Kanchibiya", "Lavushimanda", "Mafinga", "Mpika", "Nakonde", "Shiwang'andu"], "Northern": ["Chilubi", "Kaputa", "Kasama", "Lunte", "Lupososhi", "Luwingu", "Mbala", "Mporokoso", "Mpulungu", "Mungwi", "Nsama", "Senga Hill"], "North-Western": ["Chavuma", "Ikelenge", "Kabompo", "Kalumbila", "Kasempa", "Manyinga", "Mufumbwe", "Mushindamo", "Mwinilunga", "Solwezi", "Zambezi"], "Southern": ["Chikankata", "Chirundu", "Choma", "Gwembe", "Itezhi-Tezhi", "Kalomo", "Kazungula", "Livingstone", "Mazabuka", "Monze", "Namwala", "Pemba", "Siavonga", "Sinazongwe", "Zimba"], "Western": ["Kalabo", "Kaoma", "Limulunga", "Luampa", "Lukulu", "Mitete", "Mongu", "Mulobezi", "Mwandi", "Nalolo", "Nkeyema", "Senanga", "Sesheke", "Shangombo", "Sikongo", "Sioma"]};
 const opt = (v, t, cur) => `<option value="${v.replace(/"/g, '&quot;')}" ${v === cur ? 'selected' : ''}>${t.replace(/</g, '&lt;')}</option>`;
 document.addEventListener('click', e => { if (e.target.closest('[data-ministry]')) setTimeout(() => { const t = document.getElementById('a_type'); if (t) { t.value = 'ministry_request'; t.dispatchEvent(new Event('change', { bubbles: true })); } }); });
-const SCHOOL_ROLES = ['school_admin', 'deputy_head', 'teacher'];
+const SCHOOL_ROLES = ['school_admin', 'deputy_head', 'hod', 'teacher'];
 const distOpts = (p, cur) => opt('', p ? '— choose district —' : '— choose province first —') + (DISTRICTS[p] || []).map(d => opt(d, d, cur)).join('');
 document.addEventListener('change', async e => {
   const t = e.target, q = id => document.getElementById(id);
@@ -1011,7 +1011,7 @@ function authScreen(mode = 'login', msg = '') {
       <div class="field"><label>Password</label>${pwBox('autocomplete="current-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_login">Sign in</button>
       <p class="row" style="justify-content:space-between;margin-bottom:0"><a href="#" data-auth="signup">Create account</a><a href="#" data-auth="reset">Forgot password?</a></p><p class="center"><a href="#" data-auth="signup" data-ministry="1">Ministry of Education access</a></p>`,
-    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field" id="a_typeW"><label>I am a</label><select id="a_type"><option value="school_admin">Head teacher</option><option value="deputy_head">Deputy head teacher</option><option value="teacher">Subject teacher</option><option value="district_admin">District education officer</option><option value="province_admin">Provincial education officer</option><option value="ministry_request">Ministry of Education (request super admin)</option></select></div><div class="field" id="a_provW"><label>Province *</label><select id="a_prov">${opt('', '— choose province —')}${PROVINCES.map(p => opt(p, p)).join('')}</select></div><div class="field" id="a_distW"><label>District *</label><select id="a_dist">${distOpts()}</select></div><div class="field" id="a_schW"><label>Your school *</label><select id="a_school"><option value="">Choose district first</option></select></div><div class="field" id="a_newW" hidden><label>Your school’s name *</label><input id="a_new"></div>
+    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field" id="a_typeW"><label>I am a</label><select id="a_type"><option value="school_admin">Head teacher</option><option value="deputy_head">Deputy head teacher</option><option value="hod">Head of department</option><option value="teacher">Subject teacher</option><option value="district_admin">District education officer</option><option value="province_admin">Provincial education officer</option><option value="ministry_request">Ministry of Education (request super admin)</option></select></div><div class="field" id="a_provW"><label>Province *</label><select id="a_prov">${opt('', '— choose province —')}${PROVINCES.map(p => opt(p, p)).join('')}</select></div><div class="field" id="a_distW"><label>District *</label><select id="a_dist">${distOpts()}</select></div><div class="field" id="a_schW"><label>Your school *</label><select id="a_school"><option value="">Choose district first</option></select></div><div class="field" id="a_newW" hidden><label>Your school’s name *</label><input id="a_new"></div>
       <div class="field"><label>Email</label><input id="a_email" type="email"></div><div class="field"><label>Password (8+ characters)</label>${pwBox('autocomplete="new-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_signup">Create account</button><p><a href="#" data-auth="login">&larr; Back to sign in</a></p>`,
     reset: `<div class="field"><label>Email</label><input id="a_email" type="email"></div><button class="btn gold" style="width:100%" id="a_reset">Send reset link</button><p><a href="#" data-auth="login">&larr; Back</a></p>`
@@ -1070,7 +1070,7 @@ const val = id => $('#' + id).value.trim(), type = val('a_type'), province = typ
       if (pick === 'new' && type !== 'school_admin') return toast('Ask your head teacher to add your school first', true);
       if (type === 'school_admin' && pick === 'new' && !val('a_new')) return toast('Enter your school’s name', true);
       if ((pass || '').length < 8) return toast('Password must be 8+ characters', true);
-      const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0], data: { full_name: val('a_name'), phone: val('a_phone'), account_type: type === 'deputy_head' ? 'teacher' : type, position: type, province, district, school_id: pick === 'new' ? '' : pick, school_name: pick === 'new' ? val('a_new') : '' } } });
+      const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0], data: { full_name: val('a_name'), phone: val('a_phone'), account_type: type === 'deputy_head' || type === 'hod' ? 'teacher' : type, position: type, province, district, school_id: pick === 'new' ? '' : pick, school_name: pick === 'new' ? val('a_new') : '' } } });
       if (error) return authScreen('signup', error.message);
       if (data.session) afterLogin(data.user); else authScreen('login', 'Account created. Your account must be approved first. Then sign in with your email and password.');
     }
@@ -4664,7 +4664,6 @@ PAGE_AFTER.choose = el => {
   TEACHER_PAGES.push('notices');
   /* its own tab on the menu bar */
   PAGES.splice(at + 1, 0, { k: 'admission', t: 'Admission Order', i: 'users', r: ['super_admin', 'school_admin', 'teacher'] });
-  TEACHER_PAGES.push('admission');
   PAGE_FN.admission = async () => {
     await loadSchoolData(); await loadDeptData();
     S.isDep = false;
@@ -4800,11 +4799,18 @@ PAGE_AFTER.choose = el => {
   const shell = renderShell;
   renderShell = (...a) => {
     const out = shell(...a);
-    if (role() === 'teacher' && S.school) loadDepts().then(loadOffers).then(() => {
-      const at = TEACHER_PAGES.indexOf('classes');
-      if (amHod() === (at >= 0)) return;
-      if (at >= 0) TEACHER_PAGES.splice(at, 1); else TEACHER_PAGES.push('classes');
-      renderShell(); route();
+    /* Classes and Admission Order tabs: only for heads of department and the deputy */
+    if (role() === 'teacher' && S.school) loadDepts().then(loadOffers).then(async () => {
+      let lead = amHod();
+      if (!lead && LIVE) { try { lead = (await DB.select('school_leaders', { school_id: S.school.id, user_id: S.profile.id })).some(r => r.position === 'deputy'); } catch { } }
+      let changed = false;
+      ['classes', 'admission'].forEach(k => {
+        const at = TEACHER_PAGES.indexOf(k);
+        if (lead === (at >= 0)) return;
+        if (at >= 0) TEACHER_PAGES.splice(at, 1); else TEACHER_PAGES.push(k);
+        changed = true;
+      });
+      if (changed) { renderShell(); route(); }
     }).catch(e => console.warn('Departments not loaded', e));
     return out;
   };
