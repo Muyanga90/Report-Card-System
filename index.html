@@ -1011,7 +1011,7 @@ function authScreen(mode = 'login', msg = '') {
       <div class="field"><label>Password</label>${pwBox('autocomplete="current-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_login">Sign in</button>
       <p class="row" style="justify-content:space-between;margin-bottom:0"><a href="#" data-auth="signup">Create account</a><a href="#" data-auth="reset">Forgot password?</a></p><p class="center"><a href="#" data-auth="signup" data-ministry="1">Ministry of Education access</a></p>`,
-    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field" id="a_typeW"><label>I am a</label><select id="a_type"><option value="school_admin">Head teacher</option><option value="deputy_head">Deputy head teacher</option><option value="hod">Head of department</option><option value="teacher">Subject teacher</option><option value="district_admin">District education officer</option><option value="province_admin">Provincial education officer</option><option value="ministry_request">Ministry of Education (request super admin)</option></select></div><div class="field" id="a_provW"><label>Province *</label><select id="a_prov">${opt('', '— choose province —')}${PROVINCES.map(p => opt(p, p)).join('')}</select></div><div class="field" id="a_distW"><label>District *</label><select id="a_dist">${distOpts()}</select></div><div class="field" id="a_schW"><label>Your school *</label><select id="a_school"><option value="">Choose district first</option></select></div><div class="field" id="a_newW" hidden><label>Your school’s name *</label><input id="a_new"></div>
+    signup: `<div class="field"><label>Full name</label><input id="a_name"></div><div class="field"><label>Phone</label><input id="a_phone"></div><div class="field" id="a_typeW"><label>I am a</label><select id="a_type"><option value="school_admin">Head teacher</option><option value="deputy_head">Deputy head teacher</option><option value="hod">Head of department</option><option value="teacher">Subject teacher</option><option value="district_admin">District education officer</option><option value="province_admin">Provincial education officer</option><option value="ministry_request">Ministry of Education (request super admin)</option></select></div><div class="field" id="a_provW"><label>Province *</label><select id="a_prov">${opt('', '— choose province —')}${PROVINCES.map(p => opt(p, p)).join('')}</select></div><div class="field" id="a_distW"><label>District *</label><select id="a_dist">${distOpts()}</select></div><div class="field" id="a_schW"><label>Your school *</label><div style="display:flex;gap:6px;margin-bottom:6px"><input type="search" id="findPick" placeholder="Search schools" aria-label="Search schools" style="flex:1;min-width:140px"><button type="button" class="btn gold" data-find="pick">Search</button></div><select id="a_school"><option value="">Choose district first</option></select></div><div class="field" id="a_newW" hidden><label>Your school’s name *</label><input id="a_new"></div>
       <div class="field"><label>Email</label><input id="a_email" type="email"></div><div class="field"><label>Password (8+ characters)</label>${pwBox('autocomplete="new-password"')}</div>
       <button class="btn gold" style="width:100%" id="a_signup">Create account</button><p><a href="#" data-auth="login">&larr; Back to sign in</a></p>`,
     reset: `<div class="field"><label>Email</label><input id="a_email" type="email"></div><button class="btn gold" style="width:100%" id="a_reset">Send reset link</button><p><a href="#" data-auth="login">&larr; Back</a></p>`
@@ -3685,7 +3685,7 @@ const ADMIN_TAB = {
     return `<div class="kpis"><div class="kpi"><b>${S.schools.length}</b><span>Schools</span></div><div class="kpi"><b>${adminUsers.length}</b><span>User accounts</span></div><div class="kpi"><b>${adminUsers.filter(u => !u.active).length}</b><span>Waiting approval</span></div><div class="kpi"><b>${cs}</b><span>Classes (${esc(S.school ? S.school.name : '')})</span></div><div class="kpi"><b>${ls}</b><span>Learners</span></div></div>
     <div class="card"><h2>Set-up checklist</h2>${steps.map(([ok, t, tab]) => `<div class="row" style="margin:6px 0"><span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Done' : 'To do'}</span> ${esc(t)} ${tab && !ok ? `<button class="btn ghost sm" data-tab="${tab}">Go</button>` : ''}</div>`).join('')}</div>`;
   },
-  schools: async () => `<div class="card"><div class="row" style="margin-bottom:8px"><button class="btn gold" id="addS">+ Add school</button><button class="btn ghost" id="impS">Type or upload schools</button><span class="muted">Only the Ministry administrator can add or delete schools.</span></div><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>EMIS CODE</th><th>PROVINCE</th><th>DISTRICT</th><th>HEAD TEACHER</th><th>STATUS</th><th></th></tr></thead><tbody>
+  schools: async () => `<div class="card"><div class="row" style="margin-bottom:8px"><button class="btn gold" id="addS">+ Add school</button><button class="btn ghost" id="impS">Type or upload schools</button><input type="search" id="findList" placeholder="Search schools" aria-label="Search schools" style="flex:1;min-width:140px"><button type="button" class="btn gold" data-find="list">Search</button><span class="muted">Only the Ministry administrator can add or delete schools.</span></div><div class="tw"><table class="zebra"><thead><tr><th>SCHOOL</th><th>EMIS CODE</th><th>PROVINCE</th><th>DISTRICT</th><th>HEAD TEACHER</th><th>STATUS</th><th></th></tr></thead><tbody>
     ${S.schools.map(s => `<tr class="${S.school && s.id === S.school.id ? 'on-class' : ''}"><td><b>${esc(s.name)}</b>${s.system_code ? `<br><code>${esc(s.system_code)}</code>` : ''}</td><td>${esc(s.code)}</td><td>${esc(s.province)}</td><td>${esc(s.district)}</td><td>${esc(s.head_teacher)}</td><td><span class="pill ${s.active ? 'ok' : 'mute'}">${s.active ? 'Active' : 'Inactive'}</span></td>
     <td><button class="btn ghost sm" data-open="${s.id}">Open</button> <button class="btn ghost sm" data-fa="${s.id}">Free access</button> <button class="btn ghost sm" data-es="${s.id}">Edit</button> <button class="btn danger sm" data-ds="${s.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted center">No schools yet. Add the first one.</td></tr>'}</tbody></table></div></div>`,
   free: async () => {
@@ -5013,6 +5013,24 @@ PAGE_AFTER.choose = el => {
   const set = v => { size = Math.min(1.6, Math.max(0.6, Math.round(v * 10) / 10)); document.documentElement.style.setProperty('--lh-scale', size); };
   try { set(+localStorage.getItem('lme_lh') || 1); } catch { set(1); }
   document.addEventListener('click', e => { const b = e.target.closest('[data-lh]'); if (!b) return; set(size + 0.1 * +b.dataset.lh); try { localStorage.setItem('lme_lh', size); } catch { } });
+})();
+</script>
+<script id="school-search">
+(() => {
+  const find = kind => {
+    const box = document.getElementById(kind === 'pick' ? 'findPick' : 'findList'); if (!box) return;
+    const q = box.value.trim().toLowerCase(), miss = t => !t.toLowerCase().includes(q);
+    if (kind === 'list') { box.closest('.card').querySelectorAll('tbody tr').forEach(r => r.hidden = miss(r.textContent)); return; }
+    const sel = document.getElementById('a_school'), found = [];
+    [...sel.options].forEach(o => { if (!o.value || o.value === 'new') return; o.hidden = o.disabled = miss(o.text); if (!o.hidden) found.push(o); });
+    const now = sel.options[sel.selectedIndex];
+    const next = q && found.length === 1 ? found[0].value : (now && now.disabled ? '' : sel.value);
+    if (next !== sel.value) { sel.value = next; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    if (q && !found.length && typeof toast === 'function') toast('No school matches that name in this district', true);
+  };
+  document.addEventListener('click', e => { const b = e.target.closest('[data-find]'); if (b) find(b.dataset.find); });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'findList' || e.target.id === 'findPick')) { e.preventDefault(); find(e.target.id === 'findPick' ? 'pick' : 'list'); } });
+  document.addEventListener('input', e => { if (e.target.id === 'findList' && !e.target.value) find('list'); });
 })();
 </script>
 </body></html>
