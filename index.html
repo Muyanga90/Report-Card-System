@@ -519,7 +519,25 @@ window.LME_CONFIG = {
 };
 </script>
 <!-- ======================================================================================== -->
-<div id="root"><p style="text-align:center;padding:40vh 16px 0;font:16px sans-serif">Loading Report Form System…</p></div><div id="printArea"></div><div id="modalRoot" class="hidden"></div><div id="toasts"></div>
+<div id="root"></div><div id="printArea"></div><div id="modalRoot" class="hidden"></div><div id="toasts"></div>
+<script id="instant-screen">
+/* shows the last screen at once while the system loads; page contents (marks, lists) are never saved */
+(() => {
+  const KEY = 'lme_screen', root = document.getElementById('root');
+  try { const s = localStorage.getItem(KEY); if (s) { root.innerHTML = s; root.style.pointerEvents = 'none'; } } catch (e) { }
+  const ready = new MutationObserver(() => { root.style.pointerEvents = ''; ready.disconnect(); });
+  ready.observe(root, { childList: true });
+  const save = () => {
+    try {
+      if (!root.querySelector('#page')) return localStorage.removeItem(KEY);
+      const c = root.cloneNode(true); c.querySelector('#page').innerHTML = '';
+      localStorage.setItem(KEY, c.innerHTML);
+    } catch (e) { }
+  };
+  addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+})();
+</script>
 <script id="speed-cache">
 /* speed: reuses database answers; slow-changing lists show at once and refresh in the background */
 (() => {
@@ -2786,7 +2804,7 @@ const pickSubjects = cid => {
     const off = !mine && (!!t || !ok), stopped = mine && apprStatus(row) !== 'approved';
     const note = stopped ? APPR[apprStatus(row)][1].toLowerCase() : mine ? (ok ? 'your subject' : 'not in your department') : t ? 'taken by ' + (staffName(t) || 'another teacher') : ok ? 'available' : 'not in your department';
     return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><label style="display:flex;align-items:center;gap:10px;flex:1;margin:0;min-height:40px;${off ? 'opacity:.6' : 'cursor:pointer'}"><input type="checkbox" data-pick="${esc(n)}" style="width:22px;height:22px;flex:none" ${mine ? 'checked data-mine' : ''} ${off ? 'disabled' : ''}><span style="flex:1;text-align:left"><b>${esc(n)}</b><br><small class="muted">${esc(note)}</small></span></label>${mine && ok && !stopped ? `<button type="button" class="btn ghost sm" data-openmarks="${row.id}">Enter marks</button>` : ''}</div>`; }).join('')
-    + '<button type="button" class="btn gold" id="pickSave" style="width:100%;margin-top:12px">Save my subjects</button>';
+    + '<p class="muted">Tap a subject to add it. Changes save automatically.</p>';
 };
 const pickerCard = () => {
   const list = [...S.classes].sort(byClass), cid = list.some(c => c.id === S._pickCls) ? S._pickCls : (S._mySel ? S._mySel.class_id : '');
@@ -2800,27 +2818,27 @@ function bindPicker(el) {
   box.onclick = e => {
     const open = e.target.closest('[data-openmarks]');
     if (open) { const row = S.subjects.find(x => x.id === open.dataset.openmarks); if (!row) return; lsSet('lme_mysub', row.id); S.ctx.classId = row.class_id; saveCtx(); return guard(async () => { await loadResults(); await route(); const card = document.getElementById('mySub'); if (card) card.closest('.card').scrollIntoView(); }); }
-    if (!e.target.closest('#pickSave')) return;
-    const cid = S._pickCls, boxes = [...box.querySelectorAll('[data-pick]:not(:disabled)')];
-    const add = boxes.filter(x => x.checked && !x.hasAttribute('data-mine')).map(x => x.dataset.pick), drop = boxes.filter(x => !x.checked && x.hasAttribute('data-mine')).map(x => x.dataset.pick);
-    if (!add.length && !drop.length) return toast('Nothing changed', true);
+    /* tapping the name of your own subject switches to it; only the tick box removes it */
+    const lab = e.target.closest('label'), own = lab && lab.querySelector('[data-mine]');
+    if (own && e.target !== own) { e.preventDefault(); const btn = lab.parentElement.querySelector('[data-openmarks]'); if (btn) btn.click(); }
+  };
+  box.onchange = e => {
+    const tick = e.target.closest('[data-pick]'); if (!tick) return;
+    const cid = S._pickCls, n = tick.dataset.pick, adding = tick.checked;
+    box.querySelectorAll('[data-pick]').forEach(x => x.disabled = true); /* one save at a time */
     guard(async () => {
-      if (drop.length && !await confirmBox(`Remove ${esc(drop.join(', '))} from your subjects? Marks already entered are kept.`, 'Yes, save')) return;
+      if (!adding && !await confirmBox(`Remove ${esc(n)} from your subjects? Marks already entered are kept.`, 'Yes, remove')) return;
       await loadSchoolData();
-      const me = S.profile.id, find = n => S.subjects.find(x => x.class_id === cid && U0(x.name) === n);
-      let failed = 0, first = '';
-      for (const n of drop) { const r = find(n); if (r && r.teacher_id === me && !await releaseSubject(r.id)) failed++; }
+      const me = S.profile.id, find = () => S.subjects.find(x => x.class_id === cid && U0(x.name) === n), r = find();
+      if (adding && !(r && r.teacher_id === me)) {
+        if (r && r.teacher_id) return toast(`${n} has just been taken by ${staffName(r.teacher_id) || 'another teacher'}`, true);
+        if (!inMyDept(cid, n)) return toast(`${n} is not in your department`, true);
+        if (!await claimOne(r ? 'e:' + r.id : 'n:' + cid + ':' + n, me)) return toast(`${n} could not be added. Ask your head of department.`, true);
+      } else if (!adding && r && r.teacher_id === me && !await releaseSubject(r.id)) return toast(`${n} is not removed yet. A withdrawal was sent to your head of department.`, true);
       await loadSchoolData();
-      for (const n of add) {
-        const r = find(n);
-        if (!inMyDept(cid, n) || !await claimOne(r ? 'e:' + r.id : 'n:' + cid + ':' + n, me)) { failed++; continue; }
-        first = first || find(n).id;
-      }
-      if (first) { lsSet('lme_mysub', first); S.ctx.classId = cid; saveCtx(); }
-      await loadSchoolData();
-      toast(failed ? `${failed} subject(s) could not be changed (taken, class full or not in your department)` : 'Your subjects are saved', !!failed);
-      route();
-    });
+      if (adding) { lsSet('lme_mysub', find().id); S.ctx.classId = cid; saveCtx(); }
+      toast('Saved');
+    }).finally(() => route());
   };
 }
 
