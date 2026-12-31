@@ -2678,7 +2678,7 @@ PAGE_FN.mysubjects = async () => {
   return pageHead('Teaching Approval', 'Teachers choose the subjects and classes they teach. The head of department approves them before marks can be entered.')
     
     + (role() === 'teacher' ? claimCard() + `<div class="card"><h2>My subjects and classes</h2>${mine.length ? table(mine.map(x => `<tr><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '<a class="btn gold" href="#/mymarks">Enter marks</a>' : apprStatus(x) === 'rejected' ? btn(x, 'pending', 'Ask again', 'ghost') : ''} <button class="btn ghost" data-release="${x.id}">Remove</button></td></tr>`).join('')) : '<p class="muted">Choose a subject and class above.</p>'}</div>` : '')
-    + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}${isAdmin() ? ` <button class="btn danger" data-release="${x.id}">Remove</button>` : ''}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
+    + (others.length || isAdmin() ? `<div class="card"><h2>Approve teachers</h2>${others.length ? table(others.map(x => `<tr><td>${esc(staffName(x.teacher_id) || 'Teacher')}</td><td>${label(x)}</td><td>${pill(x)}</td><td>${apprStatus(x) === 'approved' ? '' : btn(x, 'approved', 'Approve', 'gold')} ${btn(x, 'rejected', 'Disapprove', 'ghost')}${isAdmin() ? ` <button class="btn danger" data-release="${x.id}">Remove</button>` : ''}</td></tr>`).join('')) : '<p class="muted">No teacher has chosen a subject yet.</p>'}</div>` : '');
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-appr]'); if (!b) return;
@@ -2711,7 +2711,7 @@ function deptApproval(d) {
   const list = S.subjects.filter(x => x.teacher_id && myDepts(x.teacher_id).includes(d.id) && inDept(d, x.class_id, x.name) && S.classes.some(c => c.id === x.class_id));
   return `<div class="dp-sec noprint"><b>Approve teaching subjects and classes</b>${list.length ? list.map(x => { const [k, t] = APPR[apprStatus(x)];
     return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(staffName(x.teacher_id) || 'Teacher')} · ${esc(classLabel(S.classes.find(c => c.id === x.class_id)))} · <b>${esc(x.name)}</b> <span class="pill ${k}">${t}</span></span>${mayDecide(me, x)
-      ? `<span><button class="btn gold" data-appr="${x.id}" data-v="approved">Approve</button> <button class="btn danger" data-appr="${x.id}" data-v="rejected" data-dept="${d.id}">Disapprove</button></span>` : '<span class="muted">The head teacher approves this one.</span>'}</div>`; }).join('') : '<p class="muted">No teacher in this department has chosen a subject yet.</p>'}</div>`;
+      ? `<span>${apprStatus(x) === 'approved' ? '' : `<button class="btn gold" data-appr="${x.id}" data-v="approved">Approve</button>`} <button class="btn danger" data-appr="${x.id}" data-v="rejected" data-dept="${d.id}">Disapprove</button></span>` : '<span class="muted">The head teacher approves this one.</span>'}</div>`; }).join('') : '<p class="muted">No teacher in this department has chosen a subject yet.</p>'}</div>`;
 }
 
 PAGE_FN.mymarks = async () => {
