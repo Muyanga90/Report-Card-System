@@ -685,7 +685,7 @@ const isPhoneDevice = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAge
 async function savePDF(slips, name) {
   await loadPdfLib();
   const pages = slips.map(x => { const c = x.cloneNode(true); c.style.display = ''; c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0;page-break-after:auto;break-after:auto'; return c; });
-  const opt = { margin: 6, filename: name + '.pdf', image: { type: 'jpeg', quality: .97 }, html2canvas: { scale: 2.5, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } };
+  const opt = { margin: 6, filename: name + '.pdf', image: { type: 'jpeg', quality: .98 }, html2canvas: { scale: 3, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } };
   let w = html2pdf().set(opt).from(pages[0]).toPdf();
   for (const c of pages.slice(1)) w = w.get('pdf').then(pdf => pdf.addPage()).from(c).toContainer().toCanvas().toPdf();
   await w.save();
@@ -696,7 +696,7 @@ async function showAsPage(slip) {
   try {
     await loadPdfLib();
     const c = slip.cloneNode(true); c.style.cssText += ';zoom:1;width:748px;max-width:none;margin:0';
-    const canvas = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' } }).from(c).toCanvas().get('canvas');
+    const canvas = await html2pdf().set({ margin: 0, html2canvas: { scale: 3, backgroundColor: '#ffffff', windowWidth: 748, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' } }).from(c).toCanvas().get('canvas');
     if (!slip.isConnected) return;
     const img = document.createElement('img'); img.className = 'slip-page noprint'; img.alt = 'Report card'; img.src = canvas.toDataURL('image/png');
     img.style.cssText = 'display:block;width:100%;height:auto;margin:0 auto 8px;background:#fff';
@@ -2408,7 +2408,7 @@ PAGE_AFTER.parents = el => {
       box.innerHTML = slipFor(c, rowOf(x), rows, ct);
       const slip = box.firstElementChild; slip.style.cssText += ';page-break-after:auto;margin:0;max-width:none';
       x.name = `${fullName(x.l)} - Term ${S.ctx.term} ${S.ctx.year}`.replace(/[^\w\- ]+/g, '') + '.pdf';
-      x.pdf = await html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: .9 }, html2canvas: { scale: 1.6 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(slip).outputPdf('blob');
+      x.pdf = await html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2.5 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(slip).outputPdf('blob');
     }
     let i = 0, m = 0;
     const autoWa = lsGet('lme_wamode', 'own') === 'auto';
@@ -4361,6 +4361,18 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .slip.rc.a4f .rc-key{color:#223963}.slip.rc.a4f .rc-ft{border-top:3px solid #223963}
 /* plain grade column, as in the school's format */
 .slip.rc.a4f .rc-t td.gr{background:transparent!important}
+/* high-contrast print: black writing on white, navy bands, readable in colour or black and white */
+.slip.rc.slip.a4f .rc-hd,.slip.rc.slip.a4f .rc-t th,.slip.rc.slip.a4f .rc-bar{background:#0B1F4D!important;color:#fff!important;border-color:#0B1F4D}
+.slip.rc.slip.a4f .rc-t th{border-color:#fff!important;font-size:12px;font-weight:800}
+.slip.rc.slip.a4f .rc-hd .g,.slip.rc.slip.a4f .rc-hd .w,.slip.rc.slip.a4f .rc-hd .w2,.slip.rc.slip.a4f .rc-hd .sn{color:#fff!important}
+.slip.rc.slip.a4f .rc-meta span,.slip.rc.slip.a4f .rc-meta b,.slip.rc.slip.a4f .rc-meta em,.slip.rc.slip.a4f .rc-t td,.slip.rc.slip.a4f .rc-t td.sb,.slip.rc.slip.a4f .rc-box .t,.slip.rc.slip.a4f .rc-box .b,.slip.rc.slip.a4f .rc-box .gw,.slip.rc.slip.a4f .rc-box .nm2,.slip.rc.slip.a4f .rc-box .nm2 small,.slip.rc.slip.a4f .rc-key,.slip.rc.slip.a4f .rc-ft{color:#000!important;opacity:1!important}
+.slip.rc.slip.a4f .rc-meta span{font-size:11.5px;font-weight:800}.slip.rc.slip.a4f .rc-meta b{font-size:13px;font-weight:800}
+.slip.rc.slip.a4f .rc-t td{font-size:12.5px;font-weight:600;border-color:#555!important}.slip.rc.slip.a4f .rc-t td.sb,.slip.rc.slip.a4f .rc-t td.gr{font-weight:800}
+.slip.rc.slip.a4f .rc-t td.cmt{font-size:11px;font-weight:600;line-height:1.3}
+.slip.rc.slip.a4f .rc-key,.slip.rc.slip.a4f .rc-ft{font-size:10px;font-weight:600}
+.slip.rc.slip.a4f .rc-t td.bad,.slip.rc.slip.a4f .rc-meta .bad,.slip.rc.slip.a4f .rc-meta b.bad,.slip.rc.slip.a4f .no{color:#8B0000!important;font-weight:800}
+.slip.rc.slip.a4f .rc-t td.bad{text-decoration:underline}
+.slip.rc.slip.a4f .rc-meta b em.res-bad{color:#8B0000!important;font-weight:800}
 @media print{html,body{background:#fff!important}@page{size:A4;margin:6mm}.slip.rc.a4f{margin:0 auto;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 /* colours sampled from the school's printed card: white paper, grey labels, navy values */
 .slip.rc.a4f,.slip.rc.a4f .rc-meta,.slip.rc.a4f .rc-key,.slip.rc.a4f .rc-ft{background:#FFFFFF!important}
