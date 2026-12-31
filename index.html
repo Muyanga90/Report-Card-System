@@ -1139,7 +1139,7 @@ function renderShell() {
   const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).filter((p, i, a) => !p.g || (a[i + 1] && !a[i + 1].g)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
   $('#root').innerHTML = `${!LIVE ? '<div class="demo-banner">DEMO MODE &ndash; data is saved in this browser only. Add your Supabase keys in index.html to go live.</div>' : ''}
   <div id="app"><div id="top"><button id="menuBtn" aria-label="Menu">&#9776;</button><div class="brand"><i class="coa"><img src="${COA}" alt="Zambia coat of arms"></i><span>Termly Report Form System</span></div><div class="sp"></div>${opts}
-  <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b>${esc(role().replace('_', ' '))}${S.school && !isSuper() ? ' &middot; ' + esc(S.school.name) : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
+  <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b><span class="who-role">${esc(role().replace('_', ' '))}</span>${S.school && !isSuper() ? ' &middot; ' + esc(S.school.name) : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
   <nav id="side">${nav}</nav><main id="main"><div class="page" id="page"></div></main>${bnavHTML()}</div>`;
   $('#signOut').onclick = signOut;  $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   const sel = $('#schoolSel'); if (sel) sel.onchange = async () => { await guard(async () => { await setWorkingSchool(sel.value); route(); }); }; applyMedia(); applyMode();
@@ -4801,8 +4801,10 @@ PAGE_AFTER.choose = el => {
     const out = shell(...a);
     /* Classes and Admission Order tabs: only for heads of department and the deputy */
     if (role() === 'teacher' && S.school) loadDepts().then(loadOffers).then(async () => {
-      let lead = amHod();
-      if (!lead && LIVE) { try { lead = (await DB.select('school_leaders', { school_id: S.school.id, user_id: S.profile.id })).some(r => r.position === 'deputy'); } catch { } }
+      let dep = S.deputyId === S.profile.id;
+      if (!dep && LIVE) { try { dep = (await DB.select('school_leaders', { school_id: S.school.id, user_id: S.profile.id })).some(r => r.position === 'deputy'); } catch { } }
+      const lead = dep || amHod(), label = document.querySelector('#top .who-role');
+      if (label && lead) label.textContent = dep ? 'Deputy Head Teacher' : 'Head of Department';
       let changed = false;
       ['classes', 'admission'].forEach(k => {
         const at = TEACHER_PAGES.indexOf(k);
