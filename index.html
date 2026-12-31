@@ -4215,7 +4215,7 @@ function renderParentPortal() {
       app.insertBefore(bar, side);
       let name = 'Main', links = [];
       const flush = () => { if (!links.length) return; const holder = document.createElement('span'); holder.className = 'sec'; bar.appendChild(holder); links.forEach(a => holder.appendChild(a)); makeMenu(holder, links, name); links = []; };
-      [...side.children].forEach(c => { if (c.classList.contains('grp')) { flush(); name = c.textContent; } else if (c.dataset.k !== 'subscription') links.push(c.cloneNode(true)); });
+      [...side.children].forEach(c => { if (c.classList.contains('grp')) { flush(); name = c.textContent; } else if (!['schools', 'subscription'].includes(c.dataset.k)) links.push(c.cloneNode(true)); });
       flush();
       const solo = side.querySelector('a[data-k="schools"]');
       if (solo) { const b = solo.cloneNode(true); b.className = 'menu-solo'; const second = bar.querySelectorAll(':scope .dd-toggle')[1]; if (second) { let at = second; while (at.parentElement !== bar) at = at.parentElement; bar.insertBefore(b, at); } else bar.appendChild(b); }
