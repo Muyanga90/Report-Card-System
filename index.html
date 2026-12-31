@@ -876,7 +876,7 @@ function canEditSubject(sub, cls) {
   if (!S.profile) return false;
   if (can('manage_marks')) return true;
   if (isLocked(sub.id)) return false;
-  return sub.teacher_id === S.profile.id && listed(sub.name) && apprStatus(sub) === 'approved';
+  return sub.teacher_id === S.profile.id && listed(sub.name) && apprStatus(sub) === 'approved' && inMyDept(sub.class_id, sub.name);
 }
 function classRows(cid, map = S.results) {
   const subs = subjectsOf(cid);
@@ -2774,13 +2774,65 @@ function deptApproval(d) {
       ? `<span>${apprStatus(x) === 'approved' ? '' : `<button class="btn gold" data-appr="${x.id}" data-v="approved">Approve</button>`} <button class="btn danger" data-appr="${x.id}" data-v="rejected" data-dept="${d.id}">Disapprove</button></span>` : '<span class="muted">The head teacher approves this one.</span>'}</div>`; }).join('') : '<p class="muted">No teacher in this department has chosen a subject yet.</p>'}</div>`;
 }
 
+/* ---- My Marks: admitted to a department, then pick a class and tick the subjects you teach ---- */
+/* only a primary school that has set up no departments has nothing to be admitted to */
+const deptNeeded = () => (S.depts || []).length > 0 || !isPrimarySchool();
+const inMyDept = (cid, name) => !deptNeeded() || (S.depts || []).some(d => myDepts().includes(d.id) && inDept(d, cid, name));
+const pickSubjects = cid => {
+  const c = S.classes.find(x => x.id === cid); if (!c) return '<p class="muted">Choose a class above to see its subjects.</p>';
+  const me = S.profile.id, names = classSubs(c);
+  if (!names.length) return '<p class="muted">No subjects have been added to this class yet.</p>';
+  return names.map(n => { const row = S.subjects.find(x => x.class_id === cid && U0(x.name) === n), t = row && row.teacher_id, mine = t === me, ok = inMyDept(cid, n);
+    const off = !mine && (!!t || !ok), stopped = mine && apprStatus(row) !== 'approved';
+    const note = stopped ? APPR[apprStatus(row)][1].toLowerCase() : mine ? (ok ? 'your subject' : 'not in your department') : t ? 'taken by ' + (staffName(t) || 'another teacher') : ok ? 'available' : 'not in your department';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><label style="display:flex;align-items:center;gap:10px;flex:1;margin:0;min-height:40px;${off ? 'opacity:.6' : 'cursor:pointer'}"><input type="checkbox" data-pick="${esc(n)}" style="width:22px;height:22px;flex:none" ${mine ? 'checked data-mine' : ''} ${off ? 'disabled' : ''}><span style="flex:1;text-align:left"><b>${esc(n)}</b><br><small class="muted">${esc(note)}</small></span></label>${mine && ok && !stopped ? `<button type="button" class="btn ghost sm" data-openmarks="${row.id}">Enter marks</button>` : ''}</div>`; }).join('')
+    + '<button type="button" class="btn gold" id="pickSave" style="width:100%;margin-top:12px">Save my subjects</button>';
+};
+const pickerCard = () => {
+  const list = [...S.classes].sort(byClass), cid = list.some(c => c.id === S._pickCls) ? S._pickCls : (S._mySel ? S._mySel.class_id : '');
+  S._pickCls = cid;
+  return `<div class="card noprint"><h2>My classes and subjects</h2>${list.length ? `<div class="field"><label for="pickCls">Class</label><select id="pickCls" style="width:100%"><option value="">– choose a class –</option>${list.map(c => `<option value="${c.id}" ${c.id === cid ? 'selected' : ''}>${esc(classLabel(c))} — ${esc(classSubs(c).join(', ') || 'no subjects yet')}</option>`).join('')}</select></div><p class="muted" style="margin:4px 0">Tick the subjects you teach, then press Save.</p><div id="pickBox">${pickSubjects(cid)}</div>` : '<p class="muted">No classes have been added yet.</p>'}</div>`;
+};
+function bindPicker(el) {
+  const sel = $('#pickCls', el); if (!sel) return;
+  const box = $('#pickBox', el);
+  sel.onchange = () => { S._pickCls = sel.value; box.innerHTML = pickSubjects(sel.value); };
+  box.onclick = e => {
+    const open = e.target.closest('[data-openmarks]');
+    if (open) { const row = S.subjects.find(x => x.id === open.dataset.openmarks); if (!row) return; lsSet('lme_mysub', row.id); S.ctx.classId = row.class_id; saveCtx(); return guard(async () => { await loadResults(); await route(); const card = document.getElementById('mySub'); if (card) card.closest('.card').scrollIntoView(); }); }
+    if (!e.target.closest('#pickSave')) return;
+    const cid = S._pickCls, boxes = [...box.querySelectorAll('[data-pick]:not(:disabled)')];
+    const add = boxes.filter(x => x.checked && !x.hasAttribute('data-mine')).map(x => x.dataset.pick), drop = boxes.filter(x => !x.checked && x.hasAttribute('data-mine')).map(x => x.dataset.pick);
+    if (!add.length && !drop.length) return toast('Nothing changed', true);
+    guard(async () => {
+      if (drop.length && !await confirmBox(`Remove ${esc(drop.join(', '))} from your subjects? Marks already entered are kept.`, 'Yes, save')) return;
+      await loadSchoolData();
+      const me = S.profile.id, find = n => S.subjects.find(x => x.class_id === cid && U0(x.name) === n);
+      let failed = 0, first = '';
+      for (const n of drop) { const r = find(n); if (r && r.teacher_id === me && !await releaseSubject(r.id)) failed++; }
+      await loadSchoolData();
+      for (const n of add) {
+        const r = find(n);
+        if (!inMyDept(cid, n) || !await claimOne(r ? 'e:' + r.id : 'n:' + cid + ':' + n, me)) { failed++; continue; }
+        first = first || find(n).id;
+      }
+      if (first) { lsSet('lme_mysub', first); S.ctx.classId = cid; saveCtx(); }
+      await loadSchoolData();
+      toast(failed ? `${failed} subject(s) could not be changed (taken, class full or not in your department)` : 'Your subjects are saved', !!failed);
+      route();
+    });
+  };
+}
+
 PAGE_FN.mymarks = async () => {
   await loadLocks(); await loadDepts(); await loadOffers();
   try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = cl; S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
   await loadApprovals();
-  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id) && apprStatus(s) === 'approved');
+  S._mySel = null;
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
-  if (!mine.length) return head + `<div class="card"><h2>No subject to enter yet</h2><p>Join your department first. Once you are accepted, choose your subjects and classes and press Save. <a href="#/choose">Choose my subjects</a></p></div>` + claimCard();
+  if (deptNeeded() && !myDepts().length) return head + `<div class="card"><h2>My Marks is locked</h2><p>${(S.depts || []).length ? 'You must be admitted to a department first. Send your request below; My Marks opens once the head of department accepts you.' : 'Your school has no departments yet. Ask your head teacher to open the Departments page, then request to join one.'}</p></div>` + deptPickCard();
+  const mine = S.subjects.filter(s => s.teacher_id === S.profile.id && listed(s.name) && S.classes.some(c => c.id === s.class_id) && apprStatus(s) === 'approved' && inMyDept(s.class_id, s.name));
+  if (!mine.length) return head + pickerCard() + `<div class="card"><h2>No subject to enter yet</h2><p>Choose a class above, tick the subjects you teach and press Save. If a subject says “not in your department”, ask your head of department to tick it for that class.</p></div>`;
   const sel = mine.find(s => s.id === lsGet('lme_mysub', null)) || mine.find(s => s.class_id === S.ctx.classId) || mine[0]; S._mySel = sel;
   if (S.ctx.classId !== sel.class_id) { S.ctx.classId = sel.class_id; saveCtx(); await loadResults(); }
   const c = curClass(), sc = scaleArr(), asm = !!(S.assess && S.assess !== 'END'), asmLabel = (ASM.find(a => a[0] === S.assess) || [])[1] || ''; if (asm) await loadAsm(c, S.assess);
@@ -2791,14 +2843,15 @@ PAGE_FN.mymarks = async () => {
   const opts = mine.map(s => [s.id, `${classLabel(S.classes.find(x => x.id === s.class_id))} — ${s.name}`]);
   const body = rows.map(r => { const m = getM(r), g = m === 'AB' || m === null ? null : gradeOf(m, sc);
     return `<div class="lc" data-id="${r.id}"><div class="lc-top"><div class="lc-name"><b>${esc(r.surname)}</b> ${esc(r.forenames)}<span class="lc-sn">No. ${r.sn ?? ''}</span></div>${r.sex ? `<span class="lc-sex ${/^f/i.test(r.sex) ? 'f' : ''}">${esc(r.sex)}</span>` : ''}</div><div class="lc-bot"><input class="mk ${gradeCls(m)}" data-l="${r.id}" data-s="${sel.id}" value="${m ?? ''}" ${locked ? 'disabled' : ''} inputmode="numeric" maxlength="3" placeholder="Mark (0–100 or AB)" aria-label="Mark for ${esc(r.surname)} ${esc(r.forenames)}"><span class="lc-gr" data-gr>${m === 'AB' ? 'ABSENT' : g ? g + ' · ' + esc(levelOf(g, sc)) : ''}</span></div></div>`; }).join('');
-  return head + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
+  return head + pickerCard() + assessBar() + `<div class="card"><div style="padding:10px 14px;margin-bottom:10px;border-radius:10px;border:1px solid var(--gold,#c9a24b);font-size:1.05em"><span class="muted">You are entering ${asm ? '<b>' + esc(asmLabel) + '</b> marks' : 'end-of-term marks'} for:</span><br><b>${esc(classLabel(c))}</b> &nbsp;·&nbsp; <b>${esc(sel.name)}</b> &nbsp;·&nbsp; Term ${S.ctx.term}, ${S.ctx.year} &nbsp;·&nbsp; ${rows.length} learners</div><div class="row noprint" style="margin-bottom:8px"><label class="field" style="margin:0"><label>Change class &amp; subject</label><select id="mySub">${optList(opts, sel.id)}</select></label>
   <span class="pill ${locked ? 'ok' : 'warn'}">${esc(asm ? asmLabel : 'End of term')}: ${locked ? 'SUBMITTED – locked' : 'DRAFT'}</span><span class="muted" id="prog">${filled} of ${rows.length} marks entered</span><div style="flex:1"></div>
   ${locked ? `<span class="muted">Submitted ${esc(ago(lk && lk.at))}. Ask your administrator to unlock it to make changes.</span>` : `<button class="btn gold" id="mySubmit">Submit ${esc(asm ? asmLabel : 'End of term')} marks to administrator</button>`}<span id="saveState" class="muted"></span></div>
   <p class="muted" style="margin:4px 0 10px">Type each learner's mark in the box under their name (0–100, or AB if absent). ${esc(sel.name)} · ${esc(classLabel(c))}</p>
   <div class="lc-search noprint"><input id="lcQ" type="search" placeholder="Search learner name…" autocomplete="off" aria-label="Search learner name"><span class="muted" id="lcCnt"></span></div>
-  <div class="lcs" id="lcList">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>` + claimCard();
+  <div class="lcs" id="lcList">${body || '<p class="muted">No learners in this class yet.</p>'}</div></div>`;
 };
 PAGE_AFTER.mymarks = el => {
+  bindPicker(el);
   const sel = S._mySel; if (!sel) return; const c = curClass();
   bindAssessTabs(el); bindPaste(el, () => route());
   $('#mySub', el).onchange = e => { lsSet('lme_mysub', e.target.value); const s = S.subjects.find(x => x.id === e.target.value); if (s) { S.ctx.classId = s.class_id; saveCtx(); } guard(async () => { await loadResults(); route(); }); };
