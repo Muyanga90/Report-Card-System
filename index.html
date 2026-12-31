@@ -3016,7 +3016,7 @@ PAGE_FN.departments = async () => {
   await loadApprovals();
   S.isDep = false;
   if (LIVE && role() === 'teacher') { try { S.isDep = (await DB.select('school_leaders', { school_id: S.school.id, user_id: S.profile.id })).some(r => r.position === 'deputy'); } catch { } }
-  if (isAdmin()) await syncLeaders();
+  if (isAdmin()) syncLeaders();
 
   /* a teacher who heads no department only ticks or unticks their own departments here */
   if (role() === 'teacher' && !S.isDep && !S.depts.some(isHodOf)) return pageHead('Departments', 'Choose up to two departments and request to join.') + (deptPickCard() || '<div class="card"><p>No departments have been set up yet. Ask your head teacher.</p></div>');
@@ -4669,7 +4669,7 @@ PAGE_AFTER.choose = el => {
     await loadSchoolData(); await loadDeptData();
     S.isDep = false;
     if (LIVE && role() === 'teacher') { try { S.isDep = (await DB.select('school_leaders', { school_id: S.school.id, user_id: S.profile.id })).some(r => r.position === 'deputy'); } catch { } }
-    if (isAdmin()) await syncLeaders();
+    if (isAdmin()) syncLeaders();
     const head = isAdmin(), dep = !head && S.isDep, hod = !head && !dep && S.depts.some(isHodOf);
     const title = pageHead('Admission Order', 'Who you can appoint and admit');
     if (!head && !dep && !hod) return title + '<div class="card"><p>You have no one to admit.</p></div>';
