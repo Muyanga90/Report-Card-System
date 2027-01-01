@@ -3179,7 +3179,7 @@ PAGE_FN.departments = async () => {
     return `<div class="card dp" data-d="${d.id}">
     <div class="dp-h"><div><h2>${esc(d.name)}</h2><div class="muted">${mem.length} teacher(s)</div></div>
     ${adm ? `<div class="row noprint"><button class="btn ghost sm" data-act="ren">Rename</button><button class="btn danger sm" data-act="rmdept">Remove department</button></div>` : ''}</div>
-    <div class="dp-sec"><b>Head of department</b>${adm || S.isDep ? `<select data-act="hod">${optList(teachers.map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
+    <div class="dp-sec"><b>Head of department</b>${adm || S.isDep ? `<select data-act="hod">${optList(teachers.filter(p => p.id === d.head || myDepts(p.id).includes(d.id) || myDepts(p.id).length < MAX_DEPTS).map(p => [p.id, tn(p) + (dl(p) ? ' · ' + dl(p) : '')]), d.head, '— choose the head of department —')}</select><small class="muted">Chosen by the head teacher</small>` : `<span>${esc(staffName(d.head)) || '<span class="muted">Not set</span>'}</span>`}</div>
     <div class="dp-sec"><b>Teachers in this department</b><div class="chips">${mem.map(p => `<span class="chip">${esc(tn(p))}${myDepts(p.id).filter(seen).length > 1 ? ' <small>(' + esc(dl(p)) + ')</small>' : ''}${lead && p.id !== d.head ? ` <button class="btn danger sm" data-act="rmmem" data-v="${p.id}" aria-label="Revoke ${esc(tn(p))}">Revoke</button>` : ''}</span>`).join('') || '<span class="muted">No teachers yet. Teachers choose their department after signing in, and the head teacher, deputy or head of department can also add or remove teachers here.</span>'}</div>
     ${lead ? `<div class="dp-add noprint"><select data-pick="mem">${optList(memOpts, '', '— choose a teacher —')}</select><button class="btn gold sm" data-act="addmem">Add teacher</button></div>` : ''}</div>
     ${role() === 'teacher' ? `<div class="dp-sec noprint">${myState === 'member' ? '<b>✓ You belong to this department</b>' : myState === 'pending' ? '<b>Request sent</b> <span class="muted">- waiting for the head of department to approve</span> <button class="btn ghost sm" data-act="reqcancel">Cancel request</button>' : `<button class="btn gold sm" data-act="reqjoin">Request to join</button>${myState === 'rejected' ? ' <small class="muted">Your last request was not approved. You can ask again.</small>' : ''}`}</div>` : ''}
@@ -5071,7 +5071,7 @@ PAGE_AFTER.choose = el => {
     return `<div class="card noprint"><h2>Term for results entry</h2><p>Now showing <b>Term ${t}, ${y}</b>. Parents: <b>${same ? (n.open ? 'results released' : 'results held back') : 'no release notice for this term'}</b>.</p>
     <div class="field"><label>Year</label><input type="number" id="tmYear" min="2027" max="2100" value="${y}"></div>
     <div class="tm-btns" style="display:flex;flex-wrap:wrap;gap:8px">${[1, 2, 3].map(x => `<button type="button" class="btn gold" data-enter="${x}">Enter Term ${x} results</button>`).join('')}</div>
-    <p style="margin-bottom:0"><button type="button" class="btn ghost" data-release="1">Release Term ${t}, ${y} to parents</button> <button type="button" class="btn ghost" data-release="0">Hold back from parents</button></p></div>`;
+    <p style="margin-bottom:0"><button type="button" class="btn ghost" data-term-release="1">Release Term ${t}, ${y} to parents</button> <button type="button" class="btn ghost" data-term-release="0">Hold back from parents</button></p></div>`;
   };
   ['analysis', 'stats', 'ranking', 'schedule', 'results', 'mymarks', 'print', 'panel'].forEach(k => {
     const page = PAGE_FN[k]; if (!page) return;
@@ -5086,7 +5086,7 @@ PAGE_AFTER.choose = el => {
     await DB.insert('site_images', { kind: 'parent_notice', title: S.school.name, data: JSON.stringify({ open, term, year, message: noticeDefault(open, term, year), updated: new Date().toISOString() }) });
   };
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-enter],[data-release]'); if (!b || !isAdmin()) return;
+    const b = e.target.closest('[data-enter],[data-term-release]'); if (!b || !isAdmin()) return;
     if (b.dataset.enter) {
       const term = +b.dataset.enter, year = +($('#tmYear') || {}).value || +S.ctx.year;
       return modal({ title: `Enter Term ${term}, ${year} results`, body: `<p>Every staff screen will switch to Term ${term}, ${year}. Parents will not see this term until you release it.</p>`, ok: 'Start', onOk: () => guard(async () => {
@@ -5097,7 +5097,7 @@ PAGE_AFTER.choose = el => {
         if (location.hash === '#/results') route(); else location.hash = '#/results';
       }) });
     }
-    const open = b.dataset.release === '1', term = +S.ctx.term, year = +S.ctx.year;
+    const open = b.dataset.termRelease === '1', term = +S.ctx.term, year = +S.ctx.year;
     modal({ title: `${open ? 'Release' : 'Hold back'} Term ${term}, ${year}`, body: `<p>${open ? 'Parents will be able to view and download these results. Check that all marks are entered and correct first.' : 'Parents will see that these results are not yet out.'}</p>`, ok: open ? 'Release' : 'Hold back', onOk: () => guard(async () => { await setNotice(term, year, open); toast(open ? 'Results released to parents' : 'Results held back'); route(); }) });
   });
   /* parent portal: offer the released term even if the calendar has not reached it */
