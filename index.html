@@ -1189,7 +1189,7 @@ function renderShell() {
   const nav = PAGES.filter(p => p.g ? !isOver() : pageOK(p)).filter((p, i, a) => !p.g || (a[i + 1] && !a[i + 1].g)).map(p => p.g ? `<div class="grp">${p.g === 'Ministry' && !['super_admin', 'ministry_admin', 'district_admin'].includes(role()) ? 'Administration' : p.g}</div>` : `<a href="#/${p.k}" data-k="${p.k}"><svg viewBox="0 0 24 24">${ICON[p.i]}</svg>${p.t}</a>`).join('');
   $('#root').innerHTML = `${!LIVE ? '<div class="demo-banner">DEMO MODE &ndash; data is saved in this browser only. Add your Supabase keys in index.html to go live.</div>' : ''}
   <div id="app"><div id="top"><button id="menuBtn" aria-label="Menu">&#9776;</button><div class="brand"><i class="coa"><img src="${COA}" alt="Zambia coat of arms"></i><span>Termly Report Form System</span></div><div class="sp"></div>${opts}
-  <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b><span class="who-role">${esc(role().replace('_', ' '))}</span>${S.school && !isSuper() ? ' &middot; ' + esc(S.school.name) : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
+  <div class="who"><b>${esc(S.profile.full_name || S.profile.email)}</b><span class="who-role">${esc(role().replace('_', ' '))}</span>${S.school && !isSuper() ? '<span class="who-school"> &middot; ' + esc(S.school.name) + '</span>' : ''}</div>${isSuper() ? '<button class="btn ghost sm" id="ewBtn" style="background:#fff">&#9998; Edit words</button>' : ''}<button class="btn ghost sm" id="modeBtn" style="background:#fff">Phone mode</button><button class="btn gold sm" id="signOut">Sign out</button><img class="top-logo" alt="LME logo"></div>
   <nav id="side">${nav}</nav><main id="main"><div class="page" id="page"></div></main>${bnavHTML()}</div>`;
   $('#signOut').onclick = signOut;  $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   const sel = $('#schoolSel'); if (sel) sel.onchange = async () => { await guard(async () => { await setWorkingSchool(sel.value); route(); }); }; applyMedia(); applyMode();
@@ -5292,5 +5292,31 @@ PAGE_AFTER.choose = el => {
   PAGE_FN.analysis = async () => { const html = await page(); if (!isAdmin()) return html; const t = await split(); return html + [...t.content.querySelectorAll(moved)].map(c => c.outerHTML).join(''); };
   PAGE_AFTER.analysis = el => { if (after) after(el); if (isAdmin()) panelAfter(el); };
 })();
+</script>
+<style id="top-title-school">
+#top .school-tag{display:none}
+body.phone #top{flex-wrap:wrap}
+body.phone #top .who{display:block!important;margin-left:auto;max-width:100%}
+body.phone #top .who b{display:none}
+body.phone #top .who-role{font-size:0}
+body.phone #top .who-role::after{content:attr(data-short);font-size:12px;font-weight:700}
+body.phone #top .school-tag{display:block!important;flex:1 1 100%;max-width:none;order:9;overflow:visible}
+body.phone #top:not(:has(.school-tag)) .who-school{display:block;white-space:normal}
+body.phone #top:has(.school-tag) .who-school{display:none}
+@media(max-width:860px){
+body #top{flex-wrap:wrap}
+body #top .who{display:block!important;margin-left:auto;max-width:100%}
+body #top .who b{display:none}
+body #top .who-role{font-size:0}
+body #top .who-role::after{content:attr(data-short);font-size:12px;font-weight:700}
+body #top .school-tag{display:block!important;flex:1 1 100%;max-width:none;order:9;overflow:visible}
+body #top:not(:has(.school-tag)) .who-school{display:block;white-space:normal}
+body #top:has(.school-tag) .who-school{display:none}
+}
+</style>
+<script id="short-title">
+(() => { const S1 = { 'head of department': 'H.O.D', 'deputy head teacher': 'D.H.T', 'head teacher': 'H.T', 'school admin': 'Admin', 'super admin': 'S.Admin', 'teacher': 'TR' };
+  const fit = () => { const r = document.querySelector('#top .who-role'); if (!r) return; const t = r.textContent.trim(), v = S1[t.toLowerCase()] || t; if (r.dataset.short !== v) r.dataset.short = v; };
+  new MutationObserver(fit).observe(document.body, { childList: true, subtree: true, characterData: true }); fit(); })();
 </script>
 </body></html>
