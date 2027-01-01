@@ -520,6 +520,7 @@ window.LME_CONFIG = {
 </script>
 <!-- ======================================================================================== -->
 <div id="root"><div style="min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:600 20px sans-serif;text-align:center;padding:16px">LME Report Form System<div style="width:36px;height:36px;border:4px solid #8884;border-top-color:#e8954f;border-radius:50%;animation:bootspin .8s linear infinite"></div><style>@keyframes bootspin{to{transform:rotate(360deg)}}</style></div></div><div id="printArea"></div><div id="modalRoot" class="hidden"></div><div id="toasts"></div>
+<script>window.__authHash = location.hash; /* read before the sign-in library clears it */</script>
 <script id="instant-screen">
 /* shows the last screen at once while the system loads; page contents (marks, lists) are never saved */
 (() => {
@@ -5230,6 +5231,50 @@ PAGE_AFTER.choose = el => {
   });
   document.addEventListener('change', e => { clearTimeout(waiting.get(e.target)); waiting.delete(e.target); }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) [...waiting.keys()].forEach(send); });
+})();
+</script>
+<script id="saved-login">
+/* when the phone or browser fills in a saved email and password, sign in without another tap */
+(() => {
+  let timer;
+  document.addEventListener('input', e => {
+    if (!['a_email', 'a_pass'].includes(e.target.id)) return;
+    clearTimeout(timer);
+    if (e.inputType && e.inputType !== 'insertReplacementText') return; /* typed or pasted by hand */
+    timer = setTimeout(() => {
+      const u = document.getElementById('a_email'), p = document.getElementById('a_pass'), b = document.getElementById('a_login');
+      if (u && p && b && !b.disabled && u.value.includes('@') && p.value) b.click();
+    }, 400);
+  });
+})();
+</script>
+<script id="new-password">
+/* the link in the reset email opens a screen for choosing a new password */
+(() => {
+  const h = window.__authHash || '', home = location.pathname + location.search;
+  const show = () => {
+    if (document.getElementById('npw')) return;
+    const box = 'width:100%;box-sizing:border-box;padding:14px;margin:6px 0;font-size:16px;border-radius:8px;border:1px solid #888';
+    document.body.insertAdjacentHTML('beforeend', `<div id="npw" style="position:fixed;inset:0;z-index:99999;background:#1c2236;color:#fff;overflow:auto;padding:32px 20px;font-family:sans-serif"><div style="max-width:420px;margin:auto"><h2>Choose a new password</h2><input id="npw1" type="password" autocomplete="new-password" placeholder="New password (8 or more characters)" style="${box}"><input id="npw2" type="password" autocomplete="new-password" placeholder="Type it again" style="${box}"><button id="npwSave" type="button" style="${box};background:#e8954f;color:#111;font-weight:700">Save new password</button><p id="npwMsg" role="alert"></p></div></div>`);
+    const $id = x => document.getElementById(x), say = s => $id('npwMsg').textContent = s;
+    $id('npwSave').onclick = async () => {
+      const a = $id('npw1').value, b = $id('npw2').value;
+      if (a.length < 8) return say('Use at least 8 characters.');
+      if (a !== b) return say('The two passwords are not the same.');
+      say('Saving\u2026');
+      try {
+        const { error } = await sb.auth.updateUser({ password: a });
+        if (error) return say(error.message);
+        await sb.auth.signOut();
+        say('Password changed. Opening sign in\u2026');
+        setTimeout(() => location.replace(home), 1500);
+      } catch (e) { say('Could not save. Check your internet and try again.'); }
+    };
+  };
+  if (/error_code=otp_expired/.test(h)) { alert('That reset link has expired or was already used. Tap "Forgot password?" to get a new one.'); history.replaceState(null, '', home); return; }
+  if (typeof sb === 'undefined' || !sb) return;
+  sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') show(); });
+  if (/type=recovery/.test(h)) show();
 })();
 </script>
 </body></html>
