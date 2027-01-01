@@ -5294,6 +5294,11 @@ PAGE_AFTER.choose = el => {
 })();
 </script>
 <style id="top-title-school">
+#top .school-tag,#top .who-school{font-size:0!important}
+#top .school-tag::after,#top .who-school::after{content:attr(data-short);font-size:13px;font-weight:700}
+#top .who-school::after{content:"\00b7  " attr(data-short)}
+#top .who-role{font-size:0}
+#top .who-role::after{content:attr(data-short);font-size:12px;font-weight:700}
 #top .school-tag{display:none}
 body.phone #top{flex-wrap:wrap}
 body.phone #top .who{display:block!important;margin-left:auto;max-width:100%}
@@ -5316,7 +5321,12 @@ body #top:has(.school-tag) .who-school{display:none}
 </style>
 <script id="short-title">
 (() => { const S1 = { 'head of department': 'H.O.D', 'deputy head teacher': 'D.H.T', 'head teacher': 'H.T', 'school admin': 'Admin', 'super admin': 'S.Admin', 'teacher': 'TR' };
-  const fit = () => { const r = document.querySelector('#top .who-role'); if (!r) return; const t = r.textContent.trim(), v = S1[t.toLowerCase()] || t; if (r.dataset.short !== v) r.dataset.short = v; };
+  const fit = () => { const r = document.querySelector('#top .who-role'); if (!r) return; const t = r.textContent.trim(); let v = S1[t.toLowerCase()] || t;
+    if (v === 'H.O.D') { const ini = n => String(n).split(/[^A-Za-z0-9]+/).filter(w => w && !/^(of|and|the)$/i.test(w)).map(w => w[0].toUpperCase()).join('.');
+      const own = (S.depts || []).filter(d => isHodOf(d)).map(d => 'H.O.D.' + ini(d.name)); if (own.length) v = own.join(' & '); } if (r.dataset.short !== v) r.dataset.short = v;
+    const n = String((S.school || {}).name || '').trim(); if (!n) return;
+    const c = n.split(/[\s-]+/).filter(w => /^[A-Za-z0-9]/.test(w) && !/^(of|and|the)$/i.test(w)).map(w => w[0].toUpperCase()).join('.');
+    document.querySelectorAll('#top .school-tag, #top .who-school').forEach(e => { if (e.dataset.short !== c) { e.dataset.short = c; e.title = n; } }); };
   new MutationObserver(fit).observe(document.body, { childList: true, subtree: true, characterData: true }); fit(); })();
 </script>
 </body></html>
