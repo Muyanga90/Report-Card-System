@@ -3102,13 +3102,18 @@ document.addEventListener('click', e => {
 });
 /* every class subject shows in every department; the head of department ticks the ones that are theirs */
 function deptPicks(d, mayEdit) {
-  const rows = [...S.classes].sort(byClass).map(c => { const items = classSubs(c).map(n => { const k = pickKey(c.id, n), other = S.depts.find(x => x.id !== d.id && inDept(x, c.id, n)), on = inDept(d, c.id, n);
+  /* once saved, only this department's subjects are listed; "Change subjects" brings the others back */
+  const saved = (d.picks || []).length > 0 && S._pickAll !== d.id, canChange = mayEdit;
+  mayEdit = mayEdit && !saved;
+  const rows = [...S.classes].sort(byClass).map(c => { const items = classSubs(c).filter(n => !saved || inDept(d, c.id, n)).map(n => { const k = pickKey(c.id, n), other = S.depts.find(x => x.id !== d.id && inDept(x, c.id, n)), on = inDept(d, c.id, n);
       if (!mayEdit) return `<span class="chip">${on ? '✓ ' : ''}${esc(n)}</span>`;
       return `<span class="pk-item"><label class="chip cl" style="cursor:pointer"><input type="checkbox" data-pk="${esc(k)}" ${on ? 'checked' : ''} ${other && !on ? 'disabled' : ''}> ${esc(n)}${other && !on ? ` <small>(${esc(other.name)})</small>` : ''}</label>${other && !on ? '' : `<button type="button" class="pk-x noprint" data-pkdel="${esc(k)}" aria-label="Remove ${esc(n)} from ${esc(classLabel(c))}">×</button>`}</span>`; }).join('');
+    if (saved && !items) return '';
     return `<div class="pk-row"><b>${esc(classLabel(c))}</b><div class="pk-subs">${items || '<span class="muted">No subjects yet</span>'}</div>${mayEdit ? `<div class="pk-add noprint"><input data-pkname="${c.id}" placeholder="Subject" maxlength="30"><button type="button" class="btn gold sm" data-pkadd="${c.id}">+ Add</button></div>` : ''}</div>`; }).join('');
-  return `<div class="dp-sec"><b>${mayEdit ? 'Tick the subjects of this department in each class' : 'Classes and their subjects (✓ belongs to this department)'}</b>${rows ? `<div class="pk-grid">${rows}</div>` : '<p class="muted">The head teacher has not added classes yet.</p>'}${mayEdit ? `<button class="btn gold noprint" data-savepicks="${d.id}">Save department subjects</button>` : ''}</div>`;
+  return `<div class="dp-sec"><b>${mayEdit ? 'Tick the subjects of this department in each class' : saved ? 'Subjects of this department' : 'Classes and their subjects (✓ belongs to this department)'}</b>${rows ? `<div class="pk-grid">${rows}</div>` : '<p class="muted">The head teacher has not added classes yet.</p>'}${mayEdit ? `<button class="btn gold noprint" data-savepicks="${d.id}">Save department subjects</button>` : ''}${canChange && saved ? `<button type="button" class="btn ghost noprint" data-pkedit="${d.id}">Change subjects</button>` : ''}</div>`;
 }
 document.addEventListener('click', e => {
+  const edit = e.target.closest('[data-pkedit]'); if (edit) { S._pickAll = edit.dataset.pkedit; return route(); }
   const b = e.target.closest('[data-savepicks]'); if (!b) return;
   const ticked = [...b.closest('.dp-sec').querySelectorAll('[data-pk]:checked')].map(x => x.dataset.pk);
   guard(async () => {
@@ -3117,7 +3122,7 @@ document.addEventListener('click', e => {
     if (!isHodOf(d) && !isAdmin() && !S.isDep) return toast('Only the head teacher, deputy or head of this department can choose its subjects', true);
     const taken = ticked.filter(k => S.depts.some(x => x.id !== d.id && (x.picks || []).includes(k)));
     d.picks = ticked.filter(k => !taken.includes(k));
-    await saveDepts(); toast(taken.length ? 'Saved, except subjects another department has already taken' : 'Department subjects saved', !!taken.length); route();
+    await saveDepts(); S._pickAll = null; toast(taken.length ? 'Saved, except subjects another department has already taken' : 'Department subjects saved', !!taken.length); route();
   });
 });
 /* admitting staff: head teacher > deputy > heads of department (enforced by admit-hierarchy.sql) */
