@@ -5293,6 +5293,20 @@ PAGE_AFTER.choose = el => {
   PAGE_AFTER.analysis = el => { if (after) after(el); if (isAdmin()) panelAfter(el); };
 })();
 </script>
+<style id="phone-sub-place">
+.menu-wrap .sub-next{display:none}
+body.phone .menu-wrap .sub-next{display:inline-flex;align-items:center;margin:0 0 0 8px;vertical-align:top;height:40px;box-sizing:border-box;text-decoration:none}
+body.phone:has(.menu-wrap .sub-next) a.btn.gold[href="#/subscribe"]:not(.sub-next),body.phone .menu-wrap .dd-menu a[href="#/subscribe"]{display:none!important}
+@media(max-width:860px){
+body .menu-wrap .sub-next{display:inline-flex;align-items:center;margin:0 0 0 8px;vertical-align:top;height:40px;box-sizing:border-box;text-decoration:none}
+body:has(.menu-wrap .sub-next) a.btn.gold[href="#/subscribe"]:not(.sub-next),body .menu-wrap .dd-menu a[href="#/subscribe"]{display:none!important}
+}
+</style>
+<script id="phone-sub">
+(() => { const put = () => { const t = document.querySelector('.menu-wrap .menu-sec .dd-toggle'); if (!t || t.parentElement.querySelector('.sub-next')) return;
+    const a = document.createElement('a'); a.className = 'btn gold sub-next noprint'; a.href = '#/subscribe'; a.textContent = 'Subscription'; t.after(a); };
+  new MutationObserver(put).observe(document.body, { childList: true, subtree: true }); put(); })();
+</script>
 <style id="top-title-school">
 #top .school-tag,#top .who-school{font-size:0!important}
 #top .school-tag::after,#top .who-school::after{content:attr(data-short);font-size:13px;font-weight:700}
