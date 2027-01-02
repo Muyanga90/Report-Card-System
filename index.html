@@ -1030,7 +1030,12 @@ async function loadSchools() {
 }
 /* sign-up list carries names only, so leave out schools whose name says they belong to the other section */
 const otherSection = name => (pickedLevel() === 'primary' ? /secondary/i : /primary/i).test(name || '');
+const primaryOnly = list => S.school && S.school.level === 'primary' ? list.filter(x => +x.form >= 10) : list;
 async function loadSchoolData() {
+  await loadSchoolDataAll();
+  S.classes = primaryOnly(S.classes);
+}
+async function loadSchoolDataAll() {
   const id = S.school.id;
   const [classes, subjects, learners, scale, ct, tr, staff] = await Promise.all([
     DB.select('classes', { school_id: id }, 'form'), DB.select('class_subjects', { school_id: id }), DB.select('learners', { school_id: id }),
@@ -2297,7 +2302,7 @@ PAGE_FN.classes = async () => {
   return pageHead('Classes', 'All classes in this school. Click a line to put that class on screen.', can('manage_classes') ? '<button class="btn gold" id="addC">+ Add class</button>' + (can('manage_learners') ? '<button class="btn ghost" data-upload="1">Upload class list</button>' : '') : '') + `<div class="card"><div class="tw"><table><thead><tr><th class="n">No.</th><th>CLASS</th><th class="n">FORM</th><th>CLASS NAME</th><th>CLASS TEACHER</th><th class="n">LEARNERS</th><th>STATUS</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted center">No classes yet.</td></tr>'}</tbody></table></div></div>`;
 };
 PAGE_AFTER.classes = el => {
-  const reload = async () => { S.classes = await DB.select('classes', { school_id: S.school.id }, 'form'); route(); };
+  const reload = async () => { S.classes = primaryOnly(await DB.select('classes', { school_id: S.school.id }, 'form')); route(); };
   const a = $('#addC', el); if (a) a.onclick = () => modal({ title: 'Add class', body: classForm(), onOk: async m => { const d = formData(m); if (!d.name) { toast('Class name is required', true); return false; } await DB.insert('classes', { ...d, form: +d.form, class_teacher_id: d.class_teacher_id || null, school_id: S.school.id }); await reload(); } });
   if (el._clsH) el.removeEventListener('click', el._clsH);
   el._clsH = async e => {
@@ -2857,7 +2862,7 @@ function bindPicker(el) {
 
 PAGE_FN.mymarks = async () => {
   await loadLocks(); await loadDepts(); await loadOffers();
-  try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = cl; S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
+  try { const [cl, su] = await Promise.all([DB.select('classes', { school_id: S.school.id }, 'form'), DB.select('class_subjects', { school_id: S.school.id })]); S.classes = primaryOnly(cl); S.subjects = su; const sc = await DB.select('schools', {}); const me = sc.find(x => x.id === S.school.id); if (me) S.school.subject_list = me.subject_list; } catch (e) { }
   await loadApprovals();
   S._mySel = null;
   const head = pageHead('My Marks', 'Enter results only for the subjects assigned to you. Marks save automatically; submit when you are done.') + ctxBar({ noClass: true });
@@ -3147,6 +3152,7 @@ async function syncLeaders() {
   } catch (e) { console.warn('Leaders not saved', e); }
 }
 async function admitCard() {
+  if (isPrimarySchool() && !(role() === 'super_admin' || role() === 'school_admin' || S.isDep)) return '';
   if (!(isAdmin() || S.isDep || S.depts.some(isHodOf))) return '';
   const wait = (await DB.select('profiles', { school_id: S.school.id })).filter(u => u.role === 'teacher' && !u.active);
   return `<div class="card noprint"><h2>Admit teachers</h2>${wait.length ? wait.map(u => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span>${esc(u.full_name || u.email)}</span><button class="btn gold" data-admit="${u.id}">Admit</button></div>`).join('') : '<p class="muted">No teachers are waiting.</p>'}</div>`;
@@ -3469,7 +3475,7 @@ function openClassUpload() {
       toast(`Saving ${L.length} learners, please wait...`);
       const added = await DB.insert('learners', L.map(p => ({ school_id: S.school.id, class_id: cid, sn: ++sn, surname: p.surname, forenames: p.forenames, sex: p.sex, guardian_phone: p.phone, status: 'ACTIVE' })));
       DB.audit('class.upload', `${L.length} learners → ${label}`);
-      S.classes = await DB.select('classes', { school_id: S.school.id }, 'form'); S.learners = (S.learners || []).concat(added); S.ctx.classId = cid; saveCtx(); loadResults().catch(() => { }); toast(`${L.length} learners added to ${label}`); route();
+      S.classes = primaryOnly(await DB.select('classes', { school_id: S.school.id }, 'form')); S.learners = (S.learners || []).concat(added); S.ctx.classId = cid; saveCtx(); loadResults().catch(() => { }); toast(`${L.length} learners added to ${label}`); route();
     } });
   $('#upFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; const st = $('#upCount'); st.textContent = '(reading…)';
     try { const L = rowsToLearners(await fileToRows(f)); $('#upTxt').value = L.map(l => [l.surname, l.forenames, l.sex, l.phone].join(', ')).join('\n'); st.textContent = `(${L.length})`; if (!L.length) toast('No learners found. Check that the file lists surname, forenames and sex.', true); }
@@ -3893,6 +3899,7 @@ const ADMIN_TAB = {
 const ADMIN_F = { q: '', role: '', school: '', status: '' };
 /* ---- free access for a whole school: administrators and teachers all get in ---- */
 async function approveWaiting(x) {
+  if (x.level === 'primary' && !(role() === 'super_admin' || (role() === 'school_admin' && S.profile.school_id === x.id))) return;
   const list = (await DB.select('profiles', { school_id: x.id })).filter(u => u.role === 'teacher' && !u.active);
   if (!list.length) return;
   if (!await confirmBox(`These teachers of ${esc(x.name)} are not active: ${list.map(u => esc(u.full_name || u.email)).join(', ')}. Let them in too?`, 'Let them in')) return;
@@ -5375,6 +5382,58 @@ body #top:has(.school-tag) .who-school{display:none}
     document.querySelectorAll('#top .school-tag, #top .who-school').forEach(e => { if (e.dataset.short !== c) { e.dataset.short = c; e.title = n; } }); };
   new MutationObserver(fit).observe(document.body, { childList: true, subtree: true, characterData: true }); fit(); })();
 </script>
+<script id="primary-dashboard">
+/* primary schools: dashboard with side menu, totals, control cards, marks chart, alerts and class table */
+(() => {
+  const css = document.createElement('style');
+  css.textContent = `.pd{display:grid;grid-template-columns:190px minmax(0,1fr);gap:16px}.pd nav,.pd .box{background:#fff;border:1px solid #e3e8f2;border-radius:12px;padding:12px}
+.pd nav a{display:block;padding:9px 10px;border-radius:8px;text-decoration:none;color:#33415c}.pd nav a.on,.pd nav a:hover{background:#e8efff;color:#1540a8;font-weight:700}
+.pd .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}.pd .box span{color:#667;font-size:12px}.pd .box>b{display:block;font-size:28px;color:#1540a8}
+.pd .box h3{font-size:14px;margin:0 0 8px;color:#14213d}.pd .btns{display:flex;flex-wrap:wrap;gap:6px}.pd .btns a{background:#f1f4fa;border-radius:6px;padding:6px 10px;font-size:12px;text-decoration:none;color:#14213d}
+.pd .two{display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:12px;margin-bottom:16px}.pd .chart{display:flex;align-items:flex-end;gap:8px;height:190px;overflow-x:auto}
+.pd .col{flex:1;min-width:38px;text-align:center;font-size:11px;display:flex;flex-direction:column;justify-content:flex-end;height:100%}.pd .col i{display:block;background:#5b9bff;border-radius:4px 4px 0 0;min-height:2px}
+.pd .al{border-radius:8px;background:#fff4e8;padding:9px;margin-bottom:8px;font-size:13px}.pd .al a{float:right;font-weight:700}
+@media(max-width:820px){.pd,.pd .two{grid-template-columns:1fr}.pd nav{display:flex;flex-wrap:wrap;gap:4px}}`;
+  document.head.appendChild(css);
+  const link = (k, t) => `<a href="#/${k}">${t}</a>`;
+  const dash = () => {
+    const teachers = S.staff.filter(p => p.active && p.role === 'teacher'), waiting = S.staff.filter(p => !p.active);
+    const ids = new Set(S.classes.map(c => c.id)), subs = S.subjects.filter(x => ids.has(x.class_id));
+    const learners = S.classes.reduce((n, c) => n + learnersOf(c.id).length, 0);
+    const done = c => { const l = learnersOf(c.id), q = subjectsOf(c.id), all = l.length * q.length; if (!all) return 0;
+      let n = 0; l.forEach(a => q.forEach(b => { const r = S.results.get(a.id + '|' + b.id); if (r && (r.absent || r.mark != null)) n++; })); return Math.round(100 * n / all); };
+    const classes = [...S.classes].sort((a, b) => a.form - b.form || String(a.name).localeCompare(String(b.name)));
+    const noSub = classes.filter(c => !subjectsOf(c.id).length).length, noTeacher = subs.filter(x => !x.teacher_id).length;
+    const alerts = [[waiting.length, 'account(s) awaiting approval', 'staff'], [noSub, 'class(es) without subjects', 'staff'], [noTeacher, 'subject(s) without a teacher', 'staff']].filter(a => a[0]);
+    const kpi = (t, v) => `<div class="box"><span>${t}</span><b>${v}</b></div>`;
+    const card = (t, l) => `<div class="box"><h3>${t}</h3><div class="btns">${l.map(x => link(...x)).join('')}</div></div>`;
+    return `<div class="pd"><nav><a class="on" href="#/panel">Dashboard</a>${link('classes', 'Classes')}${link('staff', 'Staff &amp; Subjects')}${link('results', 'Results Entry')}${link('print', 'Report Cards')}${link('parents', 'Parents')}${link('myschool', 'My School')}</nav>
+<div><h1>Admin Dashboard</h1><p class="muted">${esc(S.school.name)} · Term ${S.ctx.term}, ${S.ctx.year}</p>
+<div class="g">${kpi('Total Learners', learners)}${kpi('Total Teachers', teachers.length)}${kpi('Total Classes', S.classes.length)}${kpi('System Users', S.staff.length)}</div>
+<h2>Master Control Panel</h2><div class="g">
+${card('Learner Management', [['classes', 'Add / Edit'], ['transfers', 'Transfers'], ['parents', 'Parent contacts']])}
+${card('Teacher Management', [['staff', 'Assign subjects'], ['departments', 'Departments']])}
+${card('Class Control', [['classes', 'Create class'], ['schedule', 'Mark schedule']])}
+${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print', 'Report cards']])}</div>
+<div class="two"><div class="box"><h3>Marks entered by class (%)</h3><div class="chart">${classes.map(c => { const v = done(c); return `<div class="col">${v}%<i style="height:${v * 1.4}px"></i>${esc(classLabel(c))}</div>`; }).join('') || 'No classes yet.'}</div></div>
+<div class="box"><h3>System Alerts</h3>${alerts.map(a => `<div class="al">${a[0]} ${a[1]}${link(a[2], 'Review')}</div>`).join('') || '<p class="muted">Nothing needs attention.</p>'}</div></div>
+<div class="box" style="text-align:center;margin-bottom:16px"><h3>Education Structure</h3>${[['Ministry of Education', 'National oversight and policy', '#0f2a55'], ['Provincial Education Office', 'Provincial oversight', '#235b85'], ['District Education Office', 'District monitoring and supervision', '#267c92'], ['School Management', 'Headteacher and deputy headteacher', '#168c80'], ['Teachers', 'Assessment and reporting'], ['Learners and Parents', 'Results and progress']].map(([t, d, c], i) => `${i ? '<div>↓</div>' : ''}<div style="max-width:${420 - i * 24}px;margin:4px auto;padding:10px;border-radius:10px;background:${c || '#e9eef3'};color:${c ? '#fff' : '#111'}"><div style="font-weight:700;text-transform:uppercase">${t}</div><small>${d}</small></div>`).join('')}</div>
+<div class="box"><h3>Classes</h3><div class="tw"><table><thead><tr><th>Class</th><th>Learners</th><th>Subjects</th><th>Class teacher</th><th>Marks</th></tr></thead><tbody>${classes.map(c => `<tr><td>${esc(classLabel(c))}</td><td>${learnersOf(c.id).length}</td><td>${subjectsOf(c.id).length}</td><td>${esc(staffName(c.class_teacher_id) || '—')}</td><td>${done(c)}%</td></tr>`).join('')}</tbody></table></div></div></div></div>`;
+  };
+  /* primary sign-up: list roles from the Ministry down to teachers */
+  const ORDER = ['ministry_request', 'province_admin', 'district_admin', 'school_admin', 'deputy_head', 'hod', 'teacher'];
+  new MutationObserver(() => {
+    const sel = document.getElementById('a_type'); if (!sel || sel.dataset.ordered || pickedLevel() !== 'primary') return;
+    sel.dataset.ordered = 1; const chosen = sel.value;
+    ORDER.forEach(v => { const o = [...sel.options].find(x => x.value === v); if (o) sel.appendChild(o); });
+    sel.value = chosen;
+  }).observe(document.getElementById('root'), { childList: true, subtree: true });
+  const use = () => S.school && isPrimarySchool() && isAdmin();
+  ['panel', 'home'].forEach(k => { const old = PAGE_FN[k], after = PAGE_AFTER[k];
+    PAGE_FN[k] = async (...a) => use() ? dash() : old(...a);
+    if (after) PAGE_AFTER[k] = (...a) => { if (!use()) return after(...a); }; });
+})();
+</script>
 <script id="primary-theme">
 /* primary section theme: greens become royal blue, orange accents become sunflower yellow; secondary is untouched */
 (() => {
@@ -5409,6 +5468,29 @@ body #top:has(.school-tag) .who-school{display:none}
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('change', e => { if (e.target.id === 'lvlPick') later(); });
   later();
+})();
+</script>
+<script id="primary-words">
+/* primary schools: screen wording says Grade where the shared pages say Form ("report form" is left alone) */
+(() => {
+  const fix = t => t.replace(/\b(report)(\s+)(form)(s?)\b/gi, (m, r, gap, f, pl) => r + gap + (f === 'FORM' ? 'CARD' : f[0] === 'F' ? 'Card' : 'card') + pl).replace(/(\b(?:report|this|the request|enrolment|online)\s+)?\b(form)(s?)\b/gi, (m, keep, w, pl) =>
+    keep ? m : (w === 'FORM' ? 'GRADE' : w[0] === 'F' ? 'Grade' : 'grade') + pl);
+  const run = () => {
+    let primary = false;
+    try { primary = !!(S.profile && S.school) && isPrimarySchool(); } catch { }
+    if (!primary) return;
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    document.querySelectorAll('[placeholder],[title],[aria-label],[data-l]').forEach(el => ['placeholder', 'title', 'aria-label', 'data-l'].forEach(a => { const o = el.getAttribute(a); if (o && fix(o) !== o) el.setAttribute(a, fix(o)); }));
+    let n;
+    while ((n = walk.nextNode())) {
+      const p = n.parentElement;
+      if (!p || p.closest('script,style,textarea,[contenteditable],option:not([value])')) continue;
+      const v = fix(n.nodeValue);
+      if (v !== n.nodeValue) n.nodeValue = v;
+    }
+  };
+  new MutationObserver(run).observe(document.body, { childList: true, subtree: true, characterData: true });
+  run();
 })();
 </script>
 </body></html>
