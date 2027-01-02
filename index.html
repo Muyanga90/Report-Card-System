@@ -4111,6 +4111,20 @@ function landingHero(m, cta) {
       <footer class="ls-foot">RESULTS TODAY. A STRONGER NATION TOMORROW.</footer></article></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
+const CBC_SECTIONS = [
+  ['Primary Section', 'Grades 1 to 6', 'This is where curiosity takes root. Lower Primary (Grades 1–3) builds reading, numbers and creativity. Upper Primary (Grades 4–6) opens up languages, mathematics, science, social studies, technology, home economics and the arts.', 'A child who can read a medicine label, count change and ask why is already putting school to work.'],
+  ['Secondary Section', 'Forms 1 to 4', 'This is where talent finds direction. Learners build a broad foundation, then follow pathways that match their abilities and interests, ready for further study, skills training and work.', 'A young person who can test an idea, manage money and lead a team leaves school ready to build something.']
+];
+const CBC_LIFE = [
+  ['On the farm', 'Apply science to soil, water and crops to grow more and waste less.'],
+  ['In business', 'Use mathematics to price goods, keep records and turn a skill into an income.'],
+  ['At home', 'Make informed choices about health, nutrition, safety and money.'],
+  ['In the community', 'Listen, work as a team, care for the environment and help solve local problems.']
+];
+const cbcHTML = () => `<section style="max-width:1000px;margin:18px auto;padding:0 12px">
+  <div class="card" style="text-align:center"><h2>Learn it. Do it. Live it.</h2><p>Education opens doors. It gives a child a voice, a family new choices and a nation the people it needs: teachers, nurses, farmers, engineers and leaders.</p><p>Zambia’s Competence-Based Curriculum (CBC) takes learning beyond memorising. It asks: <b>what can you do with what you know?</b></p></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px">${CBC_SECTIONS.map(([t, g, about, use]) => `<div class="card" style="margin:0;border-top:5px solid var(--gold)"><h2>${t}</h2><p><b>${g}</b></p><p>${about}</p><p>${use}</p></div>`).join('')}</div>
+  <div class="card" style="margin-top:14px"><h2 style="text-align:center">CBC in real life</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px">${CBC_LIFE.map(([t, d]) => `<div><h3>${t}</h3><p>${d}</p></div>`).join('')}</div><p style="text-align:center"><b>Every learner has something to offer. Our task is to help them discover it.</b></p></div></section>`;
 async function renderPublic(key) {
   if (key === 'login') return authScreen();
   if (key === 'request') return renderTransferRequest();
@@ -4126,6 +4140,7 @@ async function renderPublic(key) {
     <div class="pub-cta" style="padding-top:6px"><a class="pub-link" href="#/">&larr; Back to welcome page</a></div><div class="pub-foot">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div>`);
   const m = await getMedia();
   pubShell(`<div class="landing">${landingHero(m, PUB_CTA)}
+    ${cbcHTML()}
     ${reviewsHTML()}${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
   startQuotes(); startSlides();
 }
@@ -5496,6 +5511,91 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
   };
   new MutationObserver(run).observe(document.body, { childList: true, subtree: true, characterData: true });
   run();
+})();
+</script>
+<script id="senior-teachers">
+(() => {
+  const at = PAGES.findIndex(p => p.k === 'departments');
+  PAGES.splice(at + 1, 0, { k: 'sections', t: 'Senior Teachers', i: 'users', r: ['super_admin', 'school_admin'] });
+  TEACHER_PAGES.push('sections');
+  const manages = () => isAdmin() || S.isDep;
+  let list = [];
+  const load = async () => {
+    await loadSchoolData();
+    if (!LIVE) demo.school_sections = demo.school_sections || [];
+    S.staff = await DB.select('profiles', { school_id: S.school.id });
+    list = (await DB.select('school_sections', { school_id: S.school.id })).sort((a, b) => a.name.localeCompare(b.name));
+    if (manages() && isPrimarySchool()) await addPrimary();
+  };
+  /* primary schools always have these two; Grades 1-3 are lower, Grade 4 and above upper (same split as the app's learning areas) */
+  const PRIMARY = [['Lower Section', f => f <= 13], ['Upper Section', f => f > 13]];
+  const addPrimary = async () => {
+    for (const [name, fits] of PRIMARY) {
+      const free = S.classes.filter(c => fits(+c.form) && !list.some(s => (s.class_ids || []).includes(c.id))).map(c => c.id);
+      const sec = list.find(s => s.name === name);
+      if (!sec) list.push(...await DB.insert('school_sections', { school_id: S.school.id, name, senior_id: null, class_ids: free, teacher_ids: [] }));
+      else if (free.length) { sec.class_ids = [...(sec.class_ids || []), ...free]; await DB.update('school_sections', sec.id, { class_ids: sec.class_ids }); }
+    }
+    list.sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const teachers = () => S.staff.filter(p => p.active && p.role === 'teacher').sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+  const chips = (sec, key, items) => `<div class="chips">${items.map(([id, label]) => {
+    const other = list.find(x => x.id !== sec.id && (x[key] || []).includes(id));
+    return `<label class="chip cl"><input type="checkbox" data-${key}="${esc(id)}" ${(sec[key] || []).includes(id) ? 'checked' : ''} ${other ? 'disabled' : ''}> ${esc(label)}${other ? ` <small>(${esc(other.name)})</small>` : ''}</label>`;
+  }).join('') || '<span class="muted">None added yet</span>'}</div>`;
+  const card = sec => {
+    const classes = S.classes.filter(c => (sec.class_ids || []).includes(c.id)).sort(byClass);
+    const mine = teachers().filter(t => (sec.teacher_ids || []).includes(t.id));
+    const pick = c => {
+      const cur = c.class_teacher_id || '';
+      const outside = cur && !mine.some(t => t.id === cur) ? opt(cur, (staffName(cur) || 'Teacher') + ' (outside section)', cur) : '';
+      return `<select data-assign="${esc(c.id)}">${opt('', 'No class teacher', cur)}${outside}${mine.map(t => opt(t.id, t.full_name || t.email, cur)).join('')}</select>`;
+    };
+    return `<div class="card" data-sec="${esc(sec.id)}"><h2>${esc(sec.name)}</h2>
+      <p>Senior teacher: <b>${esc(staffName(sec.senior_id) || 'Not appointed')}</b></p>
+      ${manages() ? `<div class="field"><label>Appoint senior teacher</label><select data-senior>${opt('', 'Not appointed', sec.senior_id || '')}${teachers().map(t => opt(t.id, t.full_name || t.email, sec.senior_id || '')).join('')}</select></div>
+      <p><b>Classes in this section</b></p>${chips(sec, 'class_ids', [...S.classes].sort(byClass).map(c => [c.id, classLabel(c)]))}
+      <p><b>Teachers in this section</b></p>${chips(sec, 'teacher_ids', teachers().map(t => [t.id, t.full_name || t.email]))}
+      <div class="row"><button class="btn gold" data-save>Save section</button>${isPrimarySchool() && PRIMARY.some(p => p[0] === sec.name) ? '' : '<button class="btn ghost" data-del>Delete section</button>'}</div>` : ''}
+      <h3>Class teachers</h3>${classes.length ? `<div class="scroll" style="overflow-x:auto"><table><tr><th>Class</th><th>Class teacher</th></tr>${classes.map(c => `<tr><td>${esc(classLabel(c))}</td><td>${pick(c)}</td></tr>`).join('')}</table></div>` : '<p class="muted">No classes in this section yet.</p>'}</div>`;
+  };
+  PAGE_FN.sections = async () => {
+    await load();
+    const shown = manages() ? list : list.filter(s => s.senior_id === S.profile.id);
+    return pageHead('Senior Teachers', manages() ? 'Create sections, appoint senior teachers and assign classes.' : 'Assign classes to the teachers in your section.')
+      + (manages() ? '<div class="card"><div class="field"><label>New section name</label><input id="secName" maxlength="40" placeholder="e.g. Lower Primary"></div><button class="btn gold" data-add>Add section</button></div>' : '')
+      + (shown.map(card).join('') || `<div class="card"><p class="muted">${manages() ? 'Add your first section above.' : 'You have not been appointed as a senior teacher. Ask your head teacher.'}</p></div>`);
+  };
+  PAGE_AFTER.sections = el => {
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-add],[data-save],[data-del]'); if (!b) return;
+      const box = b.closest('[data-sec]'), sec = box && list.find(s => s.id === box.dataset.sec);
+      guard(async () => {
+        if (b.hasAttribute('data-add')) {
+          const name = el.querySelector('#secName').value.trim(); if (!name) return toast('Type a section name', true);
+          await DB.insert('school_sections', { school_id: S.school.id, name, senior_id: null, class_ids: [], teacher_ids: [] });
+        } else if (b.hasAttribute('data-del')) {
+          if (!window.confirm(`Delete ${sec.name}? Class teachers already assigned will stay.`)) return;
+          await DB.remove('school_sections', sec.id);
+        } else {
+          const ticked = k => [...box.querySelectorAll(`[data-${k}]:checked`)].map(x => x.getAttribute('data-' + k));
+          await DB.update('school_sections', sec.id, { senior_id: box.querySelector('[data-senior]').value || null, class_ids: ticked('class_ids'), teacher_ids: ticked('teacher_ids') });
+        }
+        toast('Saved'); route();
+      });
+    });
+    el.addEventListener('change', e => {
+      const s = e.target.closest('[data-assign]'); if (!s) return;
+      guard(async () => {
+        try {
+          if (LIVE) { const { error } = await sb.rpc('senior_assign_class', { p_class: s.dataset.assign, p_teacher: s.value }); if (error) throw error; }
+          else await DB.update('classes', s.dataset.assign, { class_teacher_id: s.value || null });
+          await DB.audit('section.assign', JSON.stringify({ class_id: s.dataset.assign, teacher_id: s.value }));
+          toast('Class teacher saved');
+        } finally { route(); }
+      });
+    });
+  };
 })();
 </script>
 </body></html>
