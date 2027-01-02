@@ -496,6 +496,7 @@ body.phone .page{min-width:0}
 body.phone #menubar{gap:6px;padding:8px}
 body.phone #menubar .dd-pair{gap:6px}
 body.phone #menubar .dd-toggle{padding:7px 11px;font-size:13px;gap:5px;white-space:nowrap}
+body.lv-primary #haAll{display:none!important}
 </style>
 </head>
 <body>
@@ -689,7 +690,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'a_prov') { q('a_dist').innerHTML = distOpts(q('a_prov').value); if (t.value && !q('a_distW').hidden) { q('a_dist').focus(); try { q('a_dist').showPicker(); } catch { } } }
   if (t.id === 'a_type') { const v = t.value; q('a_provW').hidden = v === 'ministry_request'; q('a_distW').hidden = v === 'province_admin' || v === 'ministry_request'; q('a_schW').hidden = !SCHOOL_ROLES.includes(v); q('a_newW').hidden = !(v === 'school_admin' && q('a_school').value === 'new'); }
   if (t.id === 'a_school' || t.id === 'a_prov' || t.id === 'a_dist') q('a_newW').hidden = !(q('a_type').value === 'school_admin' && t.id === 'a_school' && t.value === 'new');
-  if ((t.id === 'a_prov' || t.id === 'a_dist') && sb) { const { data } = await sb.rpc('schools_in', { p_district: q('a_dist').value }); q('a_school').innerHTML = opt('', q('a_dist').value ? '— choose your school —' : 'Choose district first') + (data || []).map(x => opt(x.id, x.name)).join(''); if (q('a_dist').value) { q('a_school').focus(); try { q('a_school').showPicker(); } catch { } } }
+  if ((t.id === 'a_prov' || t.id === 'a_dist') && sb) { const { data } = await sb.rpc('schools_in', { p_district: q('a_dist').value }); q('a_school').innerHTML = opt('', q('a_dist').value ? '— choose your school —' : 'Choose district first') + (data || []).filter(x => !otherSection(x.name)).map(x => opt(x.id, x.name)).join(''); if (q('a_dist').value) { q('a_school').focus(); try { q('a_school').showPicker(); } catch { } } }
 });
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1022,7 +1023,13 @@ const DB = {
 };
 
 /* ---------------- LOADERS ---------------- */
-async function loadSchools() { S.schools = await DB.select('schools', {}, 'name'); }
+async function loadSchools() {
+  S.schools = await DB.select('schools', {}, 'name');
+  /* the super admin and officials with no school of their own see only the schools of the section chosen on the welcome page */
+  if (S.profile && (S.profile.role === 'super_admin' || !S.profile.school_id)) S.schools = S.schools.filter(x => (x.level === 'primary' ? 'primary' : 'secondary') === pickedLevel());
+}
+/* sign-up list carries names only, so leave out schools whose name says they belong to the other section */
+const otherSection = name => (pickedLevel() === 'primary' ? /secondary/i : /primary/i).test(name || '');
 async function loadSchoolData() {
   const id = S.school.id;
   const [classes, subjects, learners, scale, ct, tr, staff] = await Promise.all([
@@ -1061,6 +1068,7 @@ document.addEventListener('click', e => {
 });
 function authScreen(mode = 'login', msg = '') {
   if (!msg && S._libErr) msg = S._libErr;
+  try { const m = sessionStorage.getItem('lme_refused'); if (m) { msg = msg || m; sessionStorage.removeItem('lme_refused'); } } catch { }
   const demoBtns = !LIVE ? `<div class="note">Demo mode: Supabase is not configured, so data is stored only in this browser. Pick a role to explore.</div>
    <div class="row"><button class="btn" data-demo="u0">Super Admin</button><button class="btn" data-demo="u1">School Admin</button><button class="btn ghost" data-demo="t1">Teacher</button><button class="btn" data-demo="d1">District</button></div><hr style="margin:16px 0;border:0;border-top:1px solid var(--line)">` : '';
   const f = {
@@ -1083,6 +1091,15 @@ async function enterApp(profile) {
   const first = profile.role === 'super_admin' ? (S.schools.find(s => s.id === pref) || S.schools[0]) : S.schools.find(s => s.id === profile.school_id);
   S.school = first || null;
   if (S.school) await loadSchoolData();
+  /* the section chosen on the landing page must match the account's school; the super admin may enter either */
+  if (S.school && profile.role !== 'super_admin') {
+    const has = isPrimarySchool() ? 'primary' : 'secondary';
+    if (has !== pickedLevel()) {
+      try { sessionStorage.setItem('lme_refused', `This account belongs to a ${has} school. Choose “${has === 'primary' ? 'Primary' : 'Secondary'} school” on the welcome page, then sign in.`); } catch { }
+      return signOut();
+    }
+  }
+  document.body.classList.toggle('lv-primary', !!S.school && isPrimarySchool());
   renderShell(); route(); liveJoin();
 }
 async function boot() {
@@ -1150,7 +1167,7 @@ function secFail(who, what) {
   lsSet('lme_sec', d);
 }
 const secOK = () => lsSet('lme_sec', {});
-async function signOut() { try { liveLeave(); } catch { } if (LIVE) await sb.auth.signOut(); else lsSet('lme_demo_user', null); S.profile = null; clearInterval(S._slide); location.hash = ''; location.reload(); /* drops requests still running for the old user */ }
+async function signOut() { try { liveLeave(); } catch { } if (LIVE) await sb.auth.signOut(); else lsSet('lme_demo_user', null); S.profile = null; clearInterval(S._slide); location.hash = sessionStorage.getItem('lme_refused') ? '#/login' : ''; location.reload(); /* drops requests still running for the old user */ }
 
 /* ---------------- SHELL & ROUTER ---------------- */
 const ICON = {
@@ -3989,7 +4006,7 @@ PAGE_AFTER.myschool = el => {
   const a = $('#msAdd', el); if (a) a.onclick = () => modal({ title: 'Add my school', wide: true, body: schoolForm({ head_teacher: S.profile.full_name }), onOk: async m => {
     const f = formData(m); if (!f.name) { toast('School name is required', true); return false; }
     const pl = schoolPayload(f); let id;
-    if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; }
+    if (LIVE) { const { data, error } = await sb.rpc('head_add_school', { p_name: pl.name, p_code: pl.code, p_province: pl.province, p_district: pl.district, p_head: pl.head_teacher, p_phone: pl.phone, p_email: pl.email, p_address: pl.address }); if (error) throw new Error(error.message + ' (run supabase-head-school.sql once in Supabase)'); id = data; await sb.from('schools').update({ level: pickedLevel() }).eq('id', id); }
     else { const [row] = await DB.insert('schools', pl); await DB.update('profiles', S.profile.id, { school_id: row.id }); id = row.id; await seedDepartments(row.id, row.level); }
     await DB.audit('school.add', f.name); toast('School added'); await relink(id); } });
   const d = $('#msDel', el); if (d) d.onclick = () => { const sc = S.school; modal({ title: 'Delete my school', ok: 'Delete forever', body: `<p><b>This permanently deletes ${esc(sc.name)}</b> with all its classes, learners and results. Type the school name to confirm.</p><input id="delName" style="width:100%">`, onOk: async () => {
@@ -4059,7 +4076,7 @@ document.addEventListener('click', async e => {
 });
 new MutationObserver(() => { const box = $('#rvBox'); if (box && !box.dataset.on) { box.dataset.on = 1; rvLoad(); } }).observe(document.getElementById('root'), { childList: true, subtree: true });
 const pickedLevel = () => { try { return localStorage.getItem('lme_level') === 'primary' ? 'primary' : 'secondary'; } catch { return window.lmeLevel || 'secondary'; } };
-document.addEventListener('change', e => { if (e.target.id !== 'lvlPick') return; window.lmeLevel = e.target.value; try { localStorage.setItem('lme_level', e.target.value); } catch { } });
+document.addEventListener('change', e => { if (e.target.id !== 'lvlPick') return; window.lmeLevel = e.target.value; try { localStorage.setItem('lme_level', e.target.value); } catch { } if (!S.profile) route(); });
 /* the landing page is rebuilt from PUB_CTA, so show the saved choice again */
 new MutationObserver(() => { const x = document.getElementById('lvlPick'); if (x && !x.dataset.set) { x.dataset.set = 1; x.value = pickedLevel(); } }).observe(document.documentElement, { childList: true, subtree: true });
 const PUB_CTA = `<div class="pub-cta" style="padding:0"><div style="max-width:420px;margin:0 auto 12px"><label for="lvlPick" style="display:block;color:#fff;font-weight:700;margin-bottom:4px;text-shadow:0 1px 4px rgba(0,0,0,.7)">Choose your school</label><select id="lvlPick" style="width:100%;font-size:16px;padding:12px;border:2px solid var(--gold);border-radius:12px"><option value="secondary">Secondary school</option><option value="primary">Primary school</option></select></div><div class="row"><button class="pub-btn" data-mode="desktop">Enter desktop mode &rarr;</button><button class="pub-btn alt" data-mode="phone">Enter phone mode &rarr;</button></div><p class="pub-note"><a class="pub-link" href="#/calendar">View the school calendar</a> &middot; <a class="pub-link" href="#/subscribe">Subscription</a></p><p class="pub-note">Both open the main menu. You can switch between the two modes at any time.</p></div>`;
@@ -4069,14 +4086,21 @@ function landingHero(m, cta) {
   return `<section class="lhero"><div class="lslides">${slides.map((src, i) => `<i class="${i ? '' : 'on'}" style="background-image:url('${src}')"></i>`).join('')}<u></u></div>
     <div class="lshow-wrap"><article class="lshow">
       <header class="ls-top"><div class="ltitle"><small>REPUBLIC OF ZAMBIA</small><b>MINISTRY OF EDUCATION</b><span>REPORT FORM SYSTEM</span></div>
-        <h1>Welcome to the Results Portal</h1><p class="tag">Where every result opens a door.</p></header>
-      <div class="ls-body"><h2>Free Education, Equal Opportunity</h2>
+        <h1>Welcome to the ${pickedLevel() === 'primary' ? 'Primary ' : ''}Results Portal</h1><p class="tag">${pickedLevel() === 'primary' ? 'Every child can learn and grow.' : 'Where every result opens a door.'}</p></header>
+      <div class="ls-body">${pickedLevel() === 'primary' ? `<h2>A Strong Start for Every Child</h2>
+<p>Primary school builds the reading, writing, number and life skills that all later learning depends on.</p>
+<p>No child should miss out on primary education because of financial difficulties.</p>
+<h2>What Learners Study</h2>
+<dl><div><dt>Grades 1–3</dt><dd>Literacy and Language, Mathematics and Science, Creative and Technology Studies.</dd></div><div><dt>Grades 4–6</dt><dd>English, Zambian Language, Mathematics, Science, Social Studies, Technology Studies, Expressive Arts, Home Economics.</dd></div></dl>
+<h2>How Progress Is Measured</h2>
+<p>In Grades 4–6, school-based assessment counts towards the Grade 6 final mark.</p>
+<dl><div><dt>Learners</dt><dd>See what they can do and what to practise.</dd></div><div><dt>Parents</dt><dd>Follow their child’s progress and give support at home.</dd></div><div><dt>Teachers</dt><dd>Find who needs extra help early.</dd></div></dl>` : `<h2>Free Education, Equal Opportunity</h2>
 <p>The Zambian Government signed into law the right to free public education for every Zambian child.</p>
 <p>No child should miss out on education because of financial difficulties. Every child deserves an equal opportunity to learn and succeed.</p>
 <h2>Why Results Matter</h2><p>Results help everyone understand progress and identify areas for improvement.</p>
 <dl><div><dt>Learners</dt><dd>Understand their performance.</dd></div><div><dt>Parents</dt><dd>Track their children’s progress.</dd></div><div><dt>Schools</dt><dd>Improve teaching and learning.</dd></div></dl>
 <h2>Why Access Results Online?</h2>
-<dl><div><dt>Fast</dt><dd>No travelling or long queues.</dd></div><div><dt>Convenient</dt><dd>Access results from any phone, anywhere.</dd></div><div><dt>Secure</dt><dd>Results are safely stored and easily accessible.</dd></div><div><dt>Equal Access</dt><dd>Parents can access results at the same time.</dd></div></dl></div>
+<dl><div><dt>Fast</dt><dd>No travelling or long queues.</dd></div><div><dt>Convenient</dt><dd>Access results from any phone, anywhere.</dd></div><div><dt>Secure</dt><dd>Results are safely stored and easily accessible.</dd></div><div><dt>Equal Access</dt><dd>Parents can access results at the same time.</dd></div></dl>`}</div>
       <footer class="ls-foot">RESULTS TODAY. A STRONGER NATION TOMORROW.</footer></article></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
@@ -5350,5 +5374,41 @@ body #top:has(.school-tag) .who-school{display:none}
     const c = n.split(/[\s-]+/).filter(w => /^[A-Za-z0-9]/.test(w) && !/^(of|and|the)$/i.test(w)).map(w => w[0].toUpperCase()).join('.');
     document.querySelectorAll('#top .school-tag, #top .who-school').forEach(e => { if (e.dataset.short !== c) { e.dataset.short = c; e.title = n; } }); };
   new MutationObserver(fit).observe(document.body, { childList: true, subtree: true, characterData: true }); fit(); })();
+</script>
+<script id="primary-theme">
+/* primary section theme: greens become royal blue, orange accents become sunflower yellow; secondary is untouched */
+(() => {
+  const KEEP = ['2e7d32', 'e8f5e9', '1b5e20'];   // pass/success colours stay green
+  const shift = (r, g, b) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < 5) return null;
+    let s, h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60;
+    const l = (mx + mn) / 510, raw = d / 255 / (1 - Math.abs(2 * l - 1));
+    if (h >= 80 && h <= 175) h = 218, s = Math.min(1, raw * 1.5); else if (h >= 18 && h < 40 && raw > .4) h = 46, s = raw; else return null;
+    const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return [f(0), f(8), f(4)];
+  };
+  const blue = css => css
+    .replace(/#([0-9a-f]{6})\b/gi, (m, x) => { if (KEEP.includes(x.toLowerCase())) return m; const c = shift(...[0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16))); return c ? '#' + c.map(v => v.toString(16).padStart(2, '0')).join('') : m; })
+    .replace(/rgba\((\d+),\s*(\d+),\s*(\d+),/g, (m, r, g, b) => { const c = shift(+r, +g, +b); return c ? `rgba(${c.join(',')},` : m; });
+  const saved = new WeakMap();
+  const paint = () => {
+    let primary = false;
+    try { primary = S.profile && S.school ? isPrimarySchool() : pickedLevel() === 'primary'; } catch { }
+    document.querySelectorAll('style').forEach(el => {
+      let o = saved.get(el);
+      if (!o || el.textContent !== o.shown) o = { orig: el.textContent, shown: el.textContent };
+      const want = primary ? blue(o.orig) : o.orig;
+      if (el.textContent !== want) el.textContent = want;
+      o.shown = want; saved.set(el, o);
+    });
+    const meta = document.querySelector('meta[name="theme-color"]'), col = primary ? blue('#1B6B2F') : '#1B6B2F';
+    if (meta && meta.content !== col) meta.content = col;
+  };
+  let waiting = false;
+  const later = () => { if (waiting) return; waiting = true; requestAnimationFrame(() => { waiting = false; paint(); }); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('change', e => { if (e.target.id === 'lvlPick') later(); });
+  later();
+})();
 </script>
 </body></html>
