@@ -5407,7 +5407,7 @@ body #top:has(.school-tag) .who-school{display:none}
     const alerts = [[waiting.length, 'account(s) awaiting approval', 'staff'], [noSub, 'class(es) without subjects', 'staff'], [noTeacher, 'subject(s) without a teacher', 'staff']].filter(a => a[0]);
     const kpi = (t, v) => `<div class="box"><span>${t}</span><b>${v}</b></div>`;
     const card = (t, l) => `<div class="box"><h3>${t}</h3><div class="btns">${l.map(x => link(...x)).join('')}</div></div>`;
-    return `<div class="pd"><nav><a class="on" href="#/panel">Dashboard</a>${link('classes', 'Classes')}${link('staff', 'Staff &amp; Subjects')}${link('results', 'Results Entry')}${link('print', 'Report Cards')}${link('parents', 'Parents')}${link('myschool', 'My School')}</nav>
+    return `<div class="pd"><nav><a class="on" href="#/home">Home</a>${link('classes', 'Classes')}${link('staff', 'Staff &amp; Subjects')}${link('results', 'Results Entry')}${link('print', 'Report Cards')}${link('parents', 'Parents')}${link('myschool', 'My School')}</nav>
 <div><h1>Admin Dashboard</h1><p class="muted">${esc(S.school.name)} · Term ${S.ctx.term}, ${S.ctx.year}</p>
 <div class="g">${kpi('Total Learners', learners)}${kpi('Total Teachers', teachers.length)}${kpi('Total Classes', S.classes.length)}${kpi('System Users', S.staff.length)}</div>
 <h2>Master Control Panel</h2><div class="g">
@@ -5429,8 +5429,13 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
     sel.value = chosen;
   }).observe(document.getElementById('root'), { childList: true, subtree: true });
   const use = () => S.school && isPrimarySchool() && isAdmin();
+  /* Home and Control Panel are the same screen here, so the Control Panel links are removed */
+  new MutationObserver(() => {
+    let on = false; try { on = !!(S.profile && use()); } catch { }
+    if (on) document.querySelectorAll('a[href="#/panel"]').forEach(a => a.remove());
+  }).observe(document.body, { childList: true, subtree: true });
   ['panel', 'home'].forEach(k => { const old = PAGE_FN[k], after = PAGE_AFTER[k];
-    PAGE_FN[k] = async (...a) => use() ? dash() : old(...a);
+    PAGE_FN[k] = async (...a) => { if (!use()) return old(...a); if (k === 'panel') history.replaceState(null, '', '#/home'); return dash(); };
     if (after) PAGE_AFTER[k] = (...a) => { if (!use()) return after(...a); }; });
 })();
 </script>
