@@ -623,8 +623,9 @@ function computeLearner(marks, form, scale = DEFAULT_SCALE, engIdx = 0) {
     const pts = full ? grades.reduce((a, b) => a + b, 0) : null;
     const engOk = engIdx >= 0 && grades[engIdx] != null && grades[engIdx] < failGrade; /* English is a must */
     const ach = +form <= 13 ? grades.length > 0 && passed === grades.length : passed >= 4 && engOk;
-    return { grades, sat, passed, failed: sat - passed + absent, total: round1(total), points: pts, achieved: ach,
-             key: pts === null ? -2000 + passed : ach ? -pts : -1000 - pts, result: ach ? RES_OK : RES_NO };
+    const all = sat ? round1(nums.reduce((a, b) => a + (b || 0), 0)) : null;
+    return { grades, sat, passed, failed: sat - passed + absent, total: all || 0, points: all, gradePoints: pts, achieved: ach,
+             key: all === null ? -1 : all, result: ach ? RES_OK : RES_NO };
   }
   /* POINTS = English grade + best 5 other grades, always a plain number (six Grade 1s = 6 points); pass/fail is decided separately */
   let points = null, noFailInSix = false;
@@ -1231,7 +1232,7 @@ async function route() {
   /* primary schools work with sections, secondary schools with departments */
   const prim = !!S.school && isPrimarySchool(); document.body.classList.toggle('is-primary', prim);
   if (prim && pg.k === 'departments') { location.hash = '#/sections'; return; }
-  if (S.school && !prim && pg.k === 'sections') { location.hash = '#/departments'; return; }
+  if (S.school && !prim && (pg.k === 'sections' || pg.k === 'competences')) { location.hash = '#/departments'; return; }
   if (!$('#page')) renderShell();
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
   const oldEl = $('#page'), el = oldEl.cloneNode(false); oldEl.replaceWith(el); /* fresh element each render so page listeners never stack up */
@@ -1479,14 +1480,14 @@ function cpCompareOut(D) {
   const eA = ex(A), eB = ex(B), row = (m, a, b, l = '') => `<tr><td><b>${m}</b></td><td class="n">${a}</td><td class="n">${b}</td><td>${l}</td></tr>`;
   let verdict = 'No results have been entered for one of these classes yet.';
   if (A.rate != null && B.rate != null) { const d = A.rate - B.rate; verdict = Math.abs(d) < .05 ? `${esc(A.label)} and ${esc(B.label)} have the same pass rate (${f1(A.rate)}).` : `${esc(d > 0 ? A.label : B.label)} leads ${esc(d > 0 ? B.label : A.label)} by ${Math.abs(d).toFixed(1)} percentage points in pass rate.`; }
-  const league = [...L].sort((p, q) => ((q.rate ?? -1) - (p.rate ?? -1)) || ((p.avg ?? 999) - (q.avg ?? 999)));
+  const league = [...L].sort((p, q) => ((q.rate ?? -1) - (p.rate ?? -1)) || (isPrimarySchool() ? (q.avg ?? -1) - (p.avg ?? -1) : (p.avg ?? 999) - (q.avg ?? 999)));
   return `<div class="cp-verdict">${verdict}</div>
   <div class="tw"><table class="zebra"><thead><tr><th>MEASURE</th><th class="n">${esc(A.label)}</th><th class="n">${esc(B.label)}</th><th>RESULT</th></tr></thead><tbody>
   ${row('Class teacher', esc(A.teacher || '–'), esc(B.teacher || '–'))}${row('Learners in class', A.size, B.size)}${row('Learners assessed', A.ass, B.ass)}
   ${row(RES_OK, A.ach, B.ach, lead(A.ach, B.ach))}${row(RES_NO, A.not, B.not, lead(A.not, B.not, false))}${row('Pass rate', f1(A.rate), f1(B.rate), lead(A.rate, B.rate))}
-  ${row('Average points (lower is better)', f0(A.avg), f0(B.avg), lead(A.avg, B.avg, false))}${row('Boys pass rate', f1(A.boysRate), f1(B.boysRate), lead(A.boysRate, B.boysRate))}${row('Girls pass rate', f1(A.girlsRate), f1(B.girlsRate), lead(A.girlsRate, B.girlsRate))}
+  ${row(isPrimarySchool() ? 'Average total marks' : 'Average points (lower is better)', f0(A.avg), f0(B.avg), lead(A.avg, B.avg, isPrimarySchool() ? undefined : false))}${row('Boys pass rate', f1(A.boysRate), f1(B.boysRate), lead(A.boysRate, B.boysRate))}${row('Girls pass rate', f1(A.girlsRate), f1(B.girlsRate), lead(A.girlsRate, B.girlsRate))}
   ${row('Top learner', A.top ? esc(A.top.name) : '–', B.top ? esc(B.top.name) : '–')}${row('Strongest subject', esc(eA[0]), esc(eB[0]))}${row('Weakest subject', esc(eA[1]), esc(eB[1]))}</tbody></table></div>
-  <div class="cp-grid2" style="margin-top:12px"><div>${bar(A.label + ' pass rate', A.rate, 'g')}${bar(B.label + ' pass rate', B.rate, 'g')}</div><div>${bar(A.label + ' avg points', A.avg)}${bar(B.label + ' avg points', B.avg)}</div></div>
+  <div class="cp-grid2" style="margin-top:12px"><div>${bar(A.label + ' pass rate', A.rate, 'g')}${bar(B.label + ' pass rate', B.rate, 'g')}</div><div>${bar(A.label + (isPrimarySchool() ? ' avg marks' : ' avg points'), A.avg)}${bar(B.label + (isPrimarySchool() ? ' avg marks' : ' avg points'), B.avg)}</div></div>
   <h3 style="margin-top:14px">${formName(CP.form)} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">AVG POINTS</th></tr></thead><tbody>
   ${league.map((x, i) => `<tr class="${x.c.id === CP.a || x.c.id === CP.b ? 'on-class' : ''}"><td class="n"><b>${x.rate == null ? '–' : i + 1}</b></td><td><b>${esc(x.label)}</b></td><td>${esc(x.teacher || '–')}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td class="n">${f0(x.avg)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -1500,7 +1501,7 @@ function cpTeachersHTML(D) {
   const sub = ranked.length || unr.length ? `<div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>TEACHER</th><th>SUBJECTS</th><th>CLASSES</th><th class="n">LEARNERS SAT</th><th class="n">PASS %</th><th class="n">QUALITY %</th><th class="n">MEAN GRADE</th><th>PERFORMANCE</th></tr></thead><tbody>
   ${ranked.map((t, i) => { const b = band(t.rate); return `<tr><td class="n"><b>${rk[i]}</b></td><td><b>${esc(t.name)}</b></td><td style="white-space:normal;min-width:140px">${esc([...t.subj].join(', '))}</td><td style="white-space:normal;min-width:120px">${esc([...t.cls].join(', '))}</td><td class="n">${t.sat}</td><td class="n">${f1(t.rate)}</td><td class="n">${f1(t.quality)}</td><td class="n">${f0(t.mean)}</td><td><span class="pill ${b[1]}">${b[0]}</span></td></tr>`; }).join('')}
   ${unr.map(t => `<tr><td class="n">–</td><td><b>${esc(t.name)}</b></td><td>${esc([...t.subj].join(', '))}</td><td>${esc([...t.cls].join(', '))}</td><td class="n">0</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td><span class="pill mute">NO RESULTS</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No teachers have been assigned to subjects yet.</p>';
-  const CT = D.classes.filter(x => x.c.class_teacher_id && x.rate != null).sort((a, b) => (b.rate - a.rate) || ((a.avg ?? 999) - (b.avg ?? 999))), ck = rank(CT, 'rate');
+  const CT = D.classes.filter(x => x.c.class_teacher_id && x.rate != null).sort((a, b) => (b.rate - a.rate) || (isPrimarySchool() ? (b.avg ?? -1) - (a.avg ?? -1) : (a.avg ?? 999) - (b.avg ?? 999))), ck = rank(CT, 'rate');
   const ctab = CT.length ? `<h3 style="margin-top:14px">Class teachers: ranked by their own class</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS TEACHER</th><th>CLASS</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th>PERFORMANCE</th></tr></thead><tbody>
   ${CT.map((x, i) => { const b = band(x.rate); return `<tr><td class="n"><b>${ck[i]}</b></td><td><b>${esc(x.teacher)}</b></td><td>${esc(x.label)}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td><span class="pill ${b[1]}">${b[0]}</span></td></tr>`; }).join('')}</tbody></table></div>` : '';
   return `<div class="card cp-sec" id="cpTeachers"><h2>Teacher ranking</h2><p class="muted">Subject teachers are ranked by how their learners perform in the subjects they teach: Pass % = learners at grade 1-4, Quality % = grade 1-3. Ties share a rank.</p>${sub}${ctab}</div>`;
@@ -1826,7 +1827,7 @@ function subjComment(m, scale, k = 0) {
 function slipComments(comp, weak, n = 6) {
   const list = weak.length > 1 ? weak.slice(0, -1).join(', ') + ' and ' + weak[weak.length - 1] : (weak[0] || ''), k = (+comp.points || 0) + (+comp.position || 0), pick = arr => arr[k % arr.length];
   if (comp.achieved) {
-    const pts = n ? comp.points / n * 6 : comp.points; /* scaled so primary (all subjects) and secondary (best six) use the same bands */
+    const basis = comp.gradePoints !== undefined ? comp.gradePoints : comp.points; const pts = comp.gradePoints === undefined ? (n ? comp.points / n * 6 : comp.points) : n && basis != null ? basis / n * 6 : 99; /* scaled so primary (all subjects) and secondary (best six) use the same bands */
     const teacher = pts <= 12
       ? pick(['Congratulations on a truly dazzling performance! You shine like a star, and your hard work is a gift to your class. Keep soaring, for your light inspires others to reach higher.', 'What a magnificent result! Your dedication has blossomed beautifully. Keep working hard and keep shining, so that many others will follow your example.'])
       : pts <= 24
@@ -1954,7 +1955,7 @@ function slipHTML(d) {
     const m = comp.marks ? comp.marks[i] : d.marks[i], g = m === 'AB' ? null : gradeOf(m, scale);
     if (m === 'AB' || (g != null && g >= scale.length)) weak.push(sn);
     const t = k => { const v = asm ? asm[k][i] : ''; return v === '' || v == null ? '-' : v; };
-    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td class="${g != null && g >= scale.length ? 'bad' : ''}">${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(shortComment(m, scale))}</td></tr>`;
+    return `<tr><td class="sb">${esc(sn)}</td><td>${t('T1')}</td><td>${t('T2')}</td><td>${t('MID')}</td><td>${st.sat[i] ?? '-'}</td><td>${st.avg[i] ?? '--'}</td><td class="${g != null && g >= scale.length ? 'bad' : ''}">${m === 'AB' ? 'AB' : (m ?? '')}</td><td class="gr">${m === 'AB' ? '' : (g ?? '')}</td><td class="cmt">${m == null ? '' : esc(cbcForm(form) ? cbcLine(sn, m, scale) : shortComment(m, scale))}</td></tr>`;
   });
   while (rowsH.length < (+form >= 10 ? 8 : 9)) rowsH.push('<tr class="blank"><td class="sb"></td><td>-</td><td>-</td><td>-</td><td>0</td><td>--</td><td></td><td></td><td></td></tr>');
   const weakSorted = [...weak], cm = slipComments(comp, [] /* weak subjects are listed once, under Learning areas */, +form >= 10 ? subs.length : 6), ok = comp.achieved;
@@ -1962,17 +1963,18 @@ function slipHTML(d) {
   const missed = lc.filter(c => !c.achieved).map(c => c.name);
   const gotLine = `<div class="b cp">${got.length ? `<b>You have achieved:</b> ${esc(withUse(got))}.` : 'Keep working: your competences will grow with practice.'}${missed.length ? ` <b class="no">✗ Not yet achieved: ${esc(missed.join(', '))}.</b>` : ''}</div>`;
   const now = new Date(), phone = school.phone || school.contact_phone || school.contact || '';
-  return `<div class="slip rc a4f th-${(stamp && stamp.theme) || 'emerald'}"><img class="rc-coa" src="${RC_COA}" alt="Zambia coat of arms" draggable="false" style="${coaCss(stamp)}"><div class="rc-hd"><div class="g" ${hzAt(stamp, 'g')}>REPUBLIC OF ZAMBIA</div><div class="w" ${hzAt(stamp, 'w')}>MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2" ${hzAt(stamp, 'w2')}>${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn" ${hzAt(stamp, 'sn')}>${esc((school.name || '').toUpperCase())}</div></div>
+  return `<div class="slip rc a4f${cbcForm(form) ? ' cbc' : ''} th-${(stamp && stamp.theme) || 'emerald'}"><img class="rc-coa" src="${RC_COA}" alt="Zambia coat of arms" draggable="false" style="${coaCss(stamp)}"><div class="rc-hd"><div class="g" ${hzAt(stamp, 'g')}>REPUBLIC OF ZAMBIA</div><div class="w" ${hzAt(stamp, 'w')}>MINISTRY OF EDUCATION</div>${school.district ? `<div class="w2" ${hzAt(stamp, 'w2')}>${esc(school.district.toUpperCase())} DISTRICT</div>` : ''}<div class="sn" ${hzAt(stamp, 'sn')}>${esc((school.name || '').toUpperCase())}</div></div>
   <div class="rc-bar" data-lbl="bar">${esc(((stamp && stamp.bar) || 'TERM {term}, RESULTS {year} - LEARNER PROGRESSION').replace(/\{term\}/g, term).replace(/\{year\}/g, year))}</div>
   <div class="rc-meta"><div class="c"><div class="r"><span>NAME:</span><b class="nm">${esc(fullName(learner))}</b></div><div class="r"><span>SEX:</span><b>${learner.sex || ''}</b></div><div class="r"><span>SUBS SAT:</span><b>${comp.sat}</b></div><div class="r"><span>SUBS PASSED:</span><b>${comp.passed}</b></div><div class="r"><span>SUBS FAILED:</span><b>${comp.failed}</b></div><div class="r"><span>Next Term Opens:</span><b>${esc(dmy(next))}</b></div></div>
-  <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>POINTS</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
+  <div class="c"><div class="r"><span>CLASS</span><b>${formName(form)} &nbsp; ${esc(cls)}</b></div><div class="r"><span>YEAR:</span><b>${year}</b></div><div class="r"><span>TERM:</span><b>${term}</b></div><div class="r"><span>${+form >= 10 ? 'TOTAL MARKS' : 'POINTS'}</span><b>${ptsShow(comp.points)} <em class="${ok ? 'res-ok' : 'res-bad'}">${ok ? 'COMPETENCE ACHIEVED' : 'COMPETENCE NOT ACHIEVED'}</em></b></div><div class="r"><span>POSITION</span><b>${comp.position}</b></div><div class="r"><span>Date Issued:</span><b>${esc(dmy(issued))}</b></div></div></div>
   <table class="rc-t"><thead><tr><th>SUB</th><th>T 1</th><th>T2</th><th>MT</th><th>SAT</th><th>AVG</th><th>EOT</th><th>GRD</th><th class="cmh">COMMENT</th></tr></thead><tbody>${rowsH.join('')}</tbody></table>
+  ${cbcBox(d.ratings, form)}
   <div class="rc-box"><div class="t" data-lbl="tl">${esc((stamp && stamp.tl) || "Class Teacher's Comment:")}</div><div class="b" data-cm="teacher" data-lid="${learner.id}">${esc((d.note && d.note.teacher) || (ok ? 'Brilliant work! You have made us proud. Work extra hard, for the best is still ahead.' : 'Good progress. Every effort counts, so aim higher and you will shine.'))}</div>${gotLine}<div class="sg"><div class="gw"><b>Learning areas for growth - keep going, you are getting there:</b> ${weakSorted.map(n => `<div class="wk">${esc(n)}</div>`).join('')}</div><div class="nm2"><i>${esc((classTeacher || '').toUpperCase())}</i><small>Dated: ${esc(longDate(issued))}</small></div></div></div>
   <div class="rc-box hdbox"><div class="t" data-lbl="hl">${esc((stamp && stamp.hl) || "Head Teacher's Comment:")}</div><div class="b" data-cm="head" data-lid="${learner.id}">${esc((d.note && d.note.head) || (ok && !missed.length ? 'Congratulations, you shine! You have shown what hard work can do. Now work extra hard, aim even higher and help your fellow learners rise with you.' : headSupport(weakSorted)))}</div>${stampImg}<div class="sg"><div></div><div class="nm2"><i>${esc(head || '')}</i></div></div></div>
-  <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Points = total of the grades in all subjects (lower is better). ' + (+form <= 13 ? 'Competence: at least 40% (grade 4 or better) in every learning area.' : 'Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.') + (+form >= 14 && +form <= 16 ? ' School-based assessment makes up 30% of the Grade 6 final mark (10% each from Grades 4, 5 and 6).' : '') : ''}</div>
+  <div class="rc-key">KEY: &nbsp;E.O.T. = End of Term &nbsp;|&nbsp; M.T. = Mid Term &nbsp;|&nbsp; T = Test &nbsp;|&nbsp; Grd = Grade<br>Subs = Subjects &nbsp;|&nbsp; Sat = Learners who sat for a particular Subject &nbsp;|&nbsp; Avg = Average${+form >= 10 ? '<br>Total marks = the marks of all subjects added together. Position is by total marks (higher is better). ' + (+form <= 13 ? 'Competence: at least 40% (grade 4 or better) in every learning area.' : 'Certification and progression: at least 40% (grade 4 or better) in four subjects, one of which must be English.') + (+form >= 14 && +form <= 16 ? ' School-based assessment makes up 30% of the Grade 6 final mark (10% each from Grades 4, 5 and 6).' : '') : ''}</div>
   <div class="rc-ft"><span>Republic of Zambia.${phone ? ` For assistance: Call ${esc(phone)}` : ''}</span><span>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span><span>${now.toLocaleTimeString('en-US')}</span></div></div>`;
 }
-const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id), stats: classStats(rows, subjectsOf(c.id).length), note: (S.cm || {})[r.id] });
+const slipFor = (c, r, rows, ct) => slipHTML({ school: S.school, form: c.form, cls: c.name, classTeacher: staffName(c.class_teacher_id), learner: S.learners.find(l => l.id === r.id), subs: subjectsOf(c.id).map(s => s.name), comp: r, scale: scaleArr(), term: S.ctx.term, year: S.ctx.year, next: ct.next_term_opens, issued: ct.date_issued, size: rows.length, head: S.school.head_teacher, stamp: S.stamp, asm: asmFor(c, r.id), stats: classStats(rows, subjectsOf(c.id).length), note: (S.cm || {})[r.id], ratings: (S.comps || {})[r.id] });
 PAGE_FN.print = async () => {
   S.stamp = await loadStamp(S.school.name);
   const c = curClass(); const head = pageHead('Report Forms', 'Print one learner, selected learners or the whole class.') + ctxBar(); if (!c) return head + needClass();
@@ -4196,7 +4198,8 @@ function renderParentPortal() {
     const me = rows.find(r => r.id === d.learner.id); if (!me || !me.marks.some(m => m !== null)) { $('#pmsg').textContent = `No results found for Term ${term}, ${year}`; $('#pout').innerHTML = ''; return; }
     const stamp = await loadStamp(d.school.name);
     const note = {}; try { const q = await sb.rpc('report_comments_for', { p_learner: d.learner.id, p_term: +term, p_year: +year }); (q.data || []).forEach(n => note[n.kind] = n.body); } catch { }
-    const html = slipHTML({ stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher, stats: classStats(rows, d.subjects.length), note });
+    let ratings; try { if (LIVE) ratings = (await sb.rpc('report_competences_for', { p_code: code, p_term: +term, p_year: +year })).data; else ratings = ((demo.learner_competences || []).find(x => x.learner_id === d.learner.id && +x.term === +term && +x.year === +year) || {}).ratings; } catch { }
+    const html = slipHTML({ ratings, stamp, school: d.school, form, cls: d.class.name, classTeacher: d.class.class_teacher, learner: d.learner, subs: d.subjects.map(s => s.name), comp: me, scale: sc.length ? sc : DEFAULT_SCALE, term, year, next: d.next_term_opens, issued: d.date_issued, size: rows.length, head: d.school.head_teacher, stats: classStats(rows, d.subjects.length), note });
     const scl = sc.length ? sc : DEFAULT_SCALE, fname = `result-slip-${fullName(d.learner).replace(/\s+/g, '-')}-T${term}-${year}`;
     $('#pout').innerHTML = `<div class="row end noprint" style="margin-bottom:8px"><button class="btn ghost" id="pcsv">Download CSV</button><button class="btn ghost" id="pprint">Print</button><button class="btn gold" id="ppdf">Download PDF</button></div><div id="pslip">${html}</div>`;
     $('#pprint').onclick = () => printHTML(html);
@@ -5540,7 +5543,67 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
 new MutationObserver(() => {
   if (pickedLevel() === 'primary') document.querySelectorAll('#a_type option[value="hod"]').forEach(o => o.remove());
   if (!document.body.classList.contains('is-primary')) return;
+  const words = { 'POINTS': 'TOTAL MARKS', 'AVG POINTS': 'AVG MARKS', 'All forms (by points)': 'All grades (by total marks)' };
+  document.querySelectorAll('th, option').forEach(x => { if (words[x.textContent]) x.textContent = words[x.textContent]; });
+  document.querySelectorAll('p.muted, span.muted').forEach(x => {
+    if (/^(Learners are awarded by POINTS|Ranked on points|Within a form, learners are ranked by points)|ranked by points/.test(x.textContent)) x.textContent = 'Primary learners are ranked by total marks in all subjects (higher is better).';
+  });
   document.querySelectorAll('th').forEach(th => { if (th.textContent !== 'DEPARTMENT') return; const i = th.cellIndex; [...th.closest('table').rows].forEach(r => r.cells[i] && r.cells[i].remove()); });
 }).observe(document.body, { childList: true, subtree: true });
 </script>
+<script id="cbc-competences">
+const CBC_CROSS = ['Critical thinking', 'Analytical thinking', 'Problem-solving', 'Communication', 'Collaboration', 'Creativity and innovation', 'Emotional intelligence', 'Digital literacy', 'Financial literacy', 'Entrepreneurship', 'Environmental sustainability'];
+const CBC_VALUES = ['Responsibility', 'Discipline', 'Respect', 'Honesty', 'Cooperation', 'Self-management'];
+const CBC_SCALE = { A: 'Excellent', B: 'Good', C: 'Developing', D: 'Needs support' };
+const cbcForm = f => +f >= 14 && +f <= 16; /* Grades 4 to 6 */
+const CBC_AREA = { 'ENGLISH LANGUAGE': 'English communication', 'ZAMBIAN LANGUAGES': 'Zambian language use', 'MATHEMATICS': 'solving number problems', 'SCIENCE': 'scientific enquiry', 'SOCIAL STUDIES': 'citizenship and society', 'TECHNOLOGY STUDIES': 'practical technology', 'EXPRESSIVE ARTS': 'creative expression', 'HOME ECONOMICS': 'home and life skills', 'HOME ECONOMICS AND HOSPITALITY': 'home and life skills' };
+function cbcLine(subject, m, scale) {
+  if (m === 'AB') return 'Absent: not assessed.';
+  const g = gradeOf(m, scale); if (g == null) return '';
+  const level = g >= scale.length ? 'Needs support in' : ['Excellent', 'Very good', 'Good', 'Basic'][g - 1] || 'Basic';
+  return `${level} ${CBC_AREA[String(subject).trim().toUpperCase()] || 'competence'}.`;
+}
+function cbcBox(ratings, form) {
+  if (!cbcForm(form)) return '';
+  const r = ratings || {}, grid = l => `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0 10px">${l.map(n => `<div style="display:flex;justify-content:space-between;gap:4px"><span>${n}</span><b>${esc(r[n] || '–')}</b></div>`).join('')}</div>`;
+  return `<div class="rc-box"><div class="t">Cross-cutting competences</div><div class="b" style="font-size:9.5px">${grid(CBC_CROSS)}</div><div class="t">Values and attitudes</div><div class="b" style="font-size:9.5px">${grid(CBC_VALUES)}<div>A = Excellent, B = Good, C = Developing, D = Needs support</div></div></div>`;
+}
+(() => {
+  const at = PAGES.findIndex(p => p.k === 'departments');
+  PAGES.splice(at + 1, 0, { k: 'competences', t: 'Competences', i: 'list', r: ['super_admin', 'school_admin'] });
+  TEACHER_PAGES.push('competences');
+  const load = async () => {
+    if (!LIVE) demo.learner_competences = demo.learner_competences || [];
+    S.comps = {};
+    (await DB.select('learner_competences', { school_id: S.school.id })).filter(x => +x.term === +S.ctx.term && +x.year === +S.ctx.year).forEach(x => S.comps[x.learner_id] = x.ratings || {});
+  };
+  const print = PAGE_FN.print;
+  PAGE_FN.print = async () => { if (!isPrimarySchool()) return print(); try { await load(); } catch (e) { S.comps = {}; toast('Competence ratings could not be loaded', true); } return print(); };
+  let cid = '', lid = '';
+  PAGE_FN.competences = async () => {
+    await loadSchoolData(); await load();
+    const classes = S.classes.filter(c => cbcForm(c.form) && (isAdmin() || c.class_teacher_id === S.profile.id)).sort(byClass);
+    const head = pageHead('Competences', `Term ${S.ctx.term}, ${S.ctx.year} · Grades 4 to 6`) + ctxBar({ noClass: true });
+    if (!classes.length) return head + '<div class="card"><p>Only the class teacher of a Grade 4 to 6 class, or an administrator, can rate competences.</p></div>';
+    if (!classes.some(c => c.id === cid)) cid = classes[0].id;
+    const learners = learnersOf(cid); if (!learners.some(l => l.id === lid)) lid = (learners[0] || {}).id || '';
+    const r = S.comps[lid] || {};
+    const fields = (title, l) => `<h3>${title}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px">${l.map(n => `<div class="field"><label>${n}</label><select data-rate="${n}">${opt('', 'Not rated', r[n] || '')}${Object.entries(CBC_SCALE).map(([k, v]) => opt(k, `${k} - ${v}`, r[n] || '')).join('')}</select></div>`).join('')}</div>`;
+    return head + `<div class="card"><div class="row"><select id="cbcClass">${classes.map(c => opt(c.id, classLabel(c), cid)).join('')}</select><select id="cbcLearner">${learners.map(l => opt(l.id, fullName(l) + (S.comps[l.id] ? ' ✓' : ''), lid)).join('')}</select></div>
+      ${lid ? fields('Cross-cutting competences', CBC_CROSS) + fields('Values and attitudes', CBC_VALUES) + '<button class="btn gold" id="cbcSave">Save ratings</button>' : '<p class="muted">No learners in this class.</p>'}</div>`;
+  };
+  PAGE_AFTER.competences = el => {
+    el.addEventListener('change', e => {
+      if (e.target.id === 'cbcClass') { cid = e.target.value; route(); }
+      if (e.target.id === 'cbcLearner') { lid = e.target.value; route(); }
+    });
+    el.addEventListener('click', e => {
+      if (e.target.id !== 'cbcSave') return;
+      const ratings = {}; el.querySelectorAll('[data-rate]').forEach(s => { if (s.value) ratings[s.dataset.rate] = s.value; });
+      guard(async () => { await DB.upsert('learner_competences', { school_id: S.school.id, learner_id: lid, term: +S.ctx.term, year: +S.ctx.year, ratings }, 'learner_id,term,year'); toast('Ratings saved'); route(); });
+    });
+  };
+})();
+</script>
+<style>body:not(.is-primary) a[data-k="competences"]{display:none!important}.slip.rc.a4f.cbc .rc-t td{height:24px}</style>
 </body></html>
