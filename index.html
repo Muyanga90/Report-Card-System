@@ -59,7 +59,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://zxfzvrexkwtouxntaohv.supabase.co" crossorigin>
 <title>LME Termly Report Form System</title>
-<meta name="claude:search" content="Termly report card and results system for a secondary school. Teachers enter subject results, learners are awarded grades and points, and report slips, class rankings and grade schedules are produced. Also known as a school report form or results management app.">
+<meta name="claude:search" content="Termly report card and results system for a secondary school. Teachers enter subject results, learners are awarded marks and grades, and report slips, class rankings and grade schedules are produced. Also known as a school report form or results management app.">
 <meta name="theme-color" content="#1B6B2F">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F3A5F'/%3E%3Ctext x='16' y='22' font-size='14' font-weight='700' text-anchor='middle' fill='%23E3C766' font-family='Arial'%3ELME%3C/text%3E%3C/svg%3E">
 <style>
@@ -1479,7 +1479,7 @@ function cpCompareOut(D) {
   const ex = (x) => { const v = x.subs.filter(s => s.a.all.meanGrade != null).sort((p, q) => p.a.all.meanGrade - q.a.all.meanGrade); return v.length ? [v[0].s.name, v[v.length - 1].s.name] : ['–', '–']; };
   const eA = ex(A), eB = ex(B), row = (m, a, b, l = '') => `<tr><td><b>${m}</b></td><td class="n">${a}</td><td class="n">${b}</td><td>${l}</td></tr>`;
   let verdict = 'No results have been entered for one of these classes yet.';
-  if (A.rate != null && B.rate != null) { const d = A.rate - B.rate; verdict = Math.abs(d) < .05 ? `${esc(A.label)} and ${esc(B.label)} have the same pass rate (${f1(A.rate)}).` : `${esc(d > 0 ? A.label : B.label)} leads ${esc(d > 0 ? B.label : A.label)} by ${Math.abs(d).toFixed(1)} percentage points in pass rate.`; }
+  if (A.rate != null && B.rate != null) { const d = A.rate - B.rate; verdict = Math.abs(d) < .05 ? `${esc(A.label)} and ${esc(B.label)} have the same pass rate (${f1(A.rate)}).` : `${esc(d > 0 ? A.label : B.label)} leads ${esc(d > 0 ? B.label : A.label)} by ${Math.abs(d).toFixed(1)}${isPrimarySchool() ? '%' : ' percentage points'} in pass rate.`; }
   const league = [...L].sort((p, q) => ((q.rate ?? -1) - (p.rate ?? -1)) || (isPrimarySchool() ? (q.avg ?? -1) - (p.avg ?? -1) : (p.avg ?? 999) - (q.avg ?? 999)));
   return `<div class="cp-verdict">${verdict}</div>
   <div class="tw"><table class="zebra"><thead><tr><th>MEASURE</th><th class="n">${esc(A.label)}</th><th class="n">${esc(B.label)}</th><th>RESULT</th></tr></thead><tbody>
@@ -1488,7 +1488,7 @@ function cpCompareOut(D) {
   ${row(isPrimarySchool() ? 'Average total marks' : 'Average points (lower is better)', f0(A.avg), f0(B.avg), lead(A.avg, B.avg, isPrimarySchool() ? undefined : false))}${row('Boys pass rate', f1(A.boysRate), f1(B.boysRate), lead(A.boysRate, B.boysRate))}${row('Girls pass rate', f1(A.girlsRate), f1(B.girlsRate), lead(A.girlsRate, B.girlsRate))}
   ${row('Top learner', A.top ? esc(A.top.name) : '–', B.top ? esc(B.top.name) : '–')}${row('Strongest subject', esc(eA[0]), esc(eB[0]))}${row('Weakest subject', esc(eA[1]), esc(eB[1]))}</tbody></table></div>
   <div class="cp-grid2" style="margin-top:12px"><div>${bar(A.label + ' pass rate', A.rate, 'g')}${bar(B.label + ' pass rate', B.rate, 'g')}</div><div>${bar(A.label + (isPrimarySchool() ? ' avg marks' : ' avg points'), A.avg)}${bar(B.label + (isPrimarySchool() ? ' avg marks' : ' avg points'), B.avg)}</div></div>
-  <h3 style="margin-top:14px">${formName(CP.form)} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">AVG POINTS</th></tr></thead><tbody>
+  <h3 style="margin-top:14px">${formName(CP.form)} league table</h3><div class="tw"><table class="zebra"><thead><tr><th class="n">RANK</th><th>CLASS</th><th>CLASS TEACHER</th><th class="n">ASSESSED</th><th class="n">${RES_OK.toUpperCase()}</th><th class="n">PASS %</th><th class="n">${isPrimarySchool() ? 'AVG MARKS' : 'AVG POINTS'}</th></tr></thead><tbody>
   ${league.map((x, i) => `<tr class="${x.c.id === CP.a || x.c.id === CP.b ? 'on-class' : ''}"><td class="n"><b>${x.rate == null ? '–' : i + 1}</b></td><td><b>${esc(x.label)}</b></td><td>${esc(x.teacher || '–')}</td><td class="n">${x.ass}</td><td class="n">${x.ach}</td><td class="n">${f1(x.rate)}</td><td class="n">${f0(x.avg)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -1510,15 +1510,15 @@ function cpTeachersHTML(D) {
 /* ---- 7. LEARNER RANKING ---- */
 function cpLearnersHTML(D) {
   const forms = [...D.byForm.keys()].sort((a, b) => a - b);
-  return `<div class="card cp-sec" id="cpLearners"><h2>Learner ranking</h2><p class="muted">Learners from the highest to the lowest. Within a form, learners are ranked by points (lower points are better). "All forms" is ranked by points too.</p>
-  <div class="cp-ctl"><label>Show<select id="lrForm"><option value="all">All forms (by points)</option>${forms.map(f => `<option value="${f}" ${String(f) === String(CP.lrForm) ? 'selected' : ''}>${formName(f)} (all classes)</option>`).join('')}</select></label></div><div id="lrOut">${cpLearnersOut(D)}</div></div>`;
+  return `<div class="card cp-sec" id="cpLearners"><h2>Learner ranking</h2><p class="muted">Learners from the highest to the lowest. Within a form, learners are ranked by ${isPrimarySchool() ? 'total marks (higher is better). "All grades" is ranked by total marks' : 'points (lower points are better). "All forms" is ranked by points'} too.</p>
+  <div class="cp-ctl"><label>Show<select id="lrForm"><option value="all">${isPrimarySchool() ? 'All grades (by total marks)' : 'All forms (by points)'}</option>${forms.map(f => `<option value="${f}" ${String(f) === String(CP.lrForm) ? 'selected' : ''}>${formName(f)} (all classes)</option>`).join('')}</select></label></div><div id="lrOut">${cpLearnersOut(D)}</div></div>`;
 }
 function cpLearnersOut(D) {
   const all = CP.lrForm === 'all'; let L = D.learners.filter(x => all || String(x.form) === String(CP.lrForm));
   if (!L.length) return '<p class="muted">No results entered yet.</p>';
   const sv = x => x.key; L = [...L].sort((a, b) => (sv(b) - sv(a)) || natSort(a.name, b.name));
   let r = 0, pk = null; L.forEach((x, i) => { const k = sv(x); if (k !== pk) { r = i + 1; pk = k; } x.rank = r; });
-  return `<div class="tw" style="max-height:540px"><table class="zebra"><thead><tr><th class="n">RANK</th><th>LEARNER</th><th>CLASS</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">POINTS</th><th>RESULT</th></tr></thead><tbody>
+  return `<div class="tw" style="max-height:540px"><table class="zebra"><thead><tr><th class="n">RANK</th><th>LEARNER</th><th>CLASS</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">${isPrimarySchool() ? 'TOTAL MARKS' : 'POINTS'}</th><th>RESULT</th></tr></thead><tbody>
   ${L.map(x => `<tr><td class="n"><b>${x.rank}</b></td><td><b>${esc(x.name)}</b></td><td>${esc(x.cls)}</td><td class="n">${x.sex || ''}</td><td class="n">${x.sat}</td><td class="n">${esc(String(ptsShow(x.points)))}</td><td><span class="${x.achieved ? 'res-ok' : 'res-bad'}">${x.achieved ? RES_OK : RES_NO}</span></td></tr>`).join('')}</tbody></table></div><p class="muted" style="margin:6px 0 0">${L.length} learner(s) ranked.</p>`;
 }
 
@@ -1622,8 +1622,8 @@ const resultsEnd = async () => {
   <td class="noprint">${ed ? `<button class="btn ghost sm" data-edit="${r.id}">Edit</button>` : ''}</td></tr>`).join('');
   return head + teacherNote(subs, c) + `<div class="card"><div class="row noprint" style="margin-bottom:8px"><b>${esc(classLabel(c))}</b><span class="muted">Boys: ${rows.filter(r => r.sex === 'M').length} · Girls: ${rows.filter(r => r.sex === 'F').length} · Class size: ${rows.length}</span><div class="sp" style="flex:1"></div>
   ${ed ? '<button class="btn gold" id="addL">+ Add learner</button><button class="btn ghost" id="bulkL">Paste learners</button><button class="btn ghost" data-upload="1">Upload class list</button>' : ''}${can('manage_learners') ? '<button class="btn ghost" id="clrL">Delete class list</button>' : ''}<span id="saveState" class="muted"></span></div>
-  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}<th class="n">SAT</th><th class="n">PASSED</th>${f3 ? '<th class="n">POINTS</th>' : ''}<th class="n">POS</th><th>RESULT</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 8}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div>
-  <p class="muted" style="margin-bottom:0">Learners are awarded by POINTS only: English grade + best 5 other subject grades (lower is better). English is compulsory: without an English mark there are no points. Pass = a pass in English and at least 6 subjects at grade 1-4 with no fail among the counted subjects, shown as Competences Achieved; otherwise Competences Not Achieved.</p></div>`;
+  <div class="tw"><table class="entry zebra"><thead><tr><th class="n">SN</th><th>LEARNER</th><th class="n">SEX</th>${th}<th class="n">SAT</th><th class="n">PASSED</th>${f3 ? '<th class="n">' + (isPrimarySchool() ? 'TOTAL MARKS' : 'POINTS') + '</th>' : ''}<th class="n">POS</th><th>RESULT</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="${subs.length + 8}" class="muted center">No learners yet.</td></tr>`}</tbody></table></div>
+  ${isPrimarySchool() ? '<p class="muted" style="margin-bottom:0">Learners are awarded by total marks in all subjects (higher is better).</p>' : `<p class="muted" style="margin-bottom:0">Learners are awarded by POINTS only: English grade + best 5 other subject grades (lower is better). English is compulsory: without an English mark there are no points. Pass = a pass in English and at least 6 subjects at grade 1-4 with no fail among the counted subjects, shown as Competences Achieved; otherwise Competences Not Achieved.</p>`}</div>`;
 };
 
 /* ---- T1 / T2 / Mid assessments (table: assessment_marks) ---- */
@@ -2109,7 +2109,7 @@ async function highlightsHTML() {
   const change = rate == null ? `No results entered yet for ${termName(S.ctx.term)}.`
     : first ? 'First term of the year: no earlier term to compare with.'
     : prev == null ? `No ${termName(S.ctx.term - 1)} results to compare with.`
-    : Math.abs(diff) < .005 ? `No change from Term ${S.ctx.term - 1}.` : `${diff > 0 ? 'An increase' : 'A decrease'} of ${Math.abs(diff).toFixed(2)} percentage points from Term ${S.ctx.term - 1}.`;
+    : Math.abs(diff) < .005 ? `No change from Term ${S.ctx.term - 1}.` : `${diff > 0 ? 'An increase' : 'A decrease'} of ${Math.abs(diff).toFixed(2)}${isPrimarySchool() ? '%' : ' percentage points'} from Term ${S.ctx.term - 1}.`;
   const pending = per.filter(x => !x.marked && x.rows.length).map(x => classLabel(x.c));
   let blank = 0;
   per.filter(x => x.marked).forEach(x => { const subs = subjectsOf(x.c.id).filter(s => x.rows.some(r => S.allResults.has(r.id + '|' + s.id))); x.rows.forEach(r => subs.forEach(s => { if (!S.allResults.has(r.id + '|' + s.id)) blank++; })); });
@@ -2258,17 +2258,17 @@ PAGE_FN.analysis = async () => {
   <tr><td><b>PASSED</b></td><td class="n">${A.p}</td><td class="n">${pc(A.p, A.n)}</td><td class="n">${B.p}</td><td class="n">${pc(B.p, B.n)}</td><td class="n">${G.p}</td><td class="n">${pc(G.p, G.n)}</td></tr>
   <tr><td><b>COMPETENCES NOT ACHIEVED</b></td><td class="n">${A.f}</td><td class="n">${pc(A.f, A.n)}</td><td class="n">${B.f}</td><td class="n">${pc(B.f, B.n)}</td><td class="n">${G.f}</td><td class="n">${pc(G.f, G.n)}</td></tr>
   <tr><td><b>TOTAL</b></td><td class="n">${A.n}</td><td class="n">100%</td><td class="n">${B.n}</td><td class="n">100%</td><td class="n">${G.n}</td><td class="n">100%</td></tr></tbody></table></div></div>
-  <div class="card"><h2>Pass rate by sex – boys vs girls, by subject</h2><div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th class="n">BOYS SAT</th><th class="n">GIRLS SAT</th><th class="n">BOYS PASS %</th><th class="n">GIRLS PASS %</th><th class="n">BOYS QUALITY %</th><th class="n">GIRLS QUALITY %</th><th class="n">GAP (pts)</th></tr></thead><tbody>
+  <div class="card"><h2>Pass rate by sex – boys vs girls, by subject</h2><div class="tw"><table class="zebra"><thead><tr><th>SUBJECT</th><th class="n">BOYS SAT</th><th class="n">GIRLS SAT</th><th class="n">BOYS PASS %</th><th class="n">GIRLS PASS %</th><th class="n">BOYS QUALITY %</th><th class="n">GIRLS QUALITY %</th><th class="n">GAP (${isPrimarySchool() ? '%' : 'pts'})</th></tr></thead><tbody>
   ${an.map(({ s, a }) => { const gap = (a.boys.pass != null && a.girls.pass != null) ? (a.boys.pass - a.girls.pass).toFixed(1) : ''; return `<tr><td><b>${esc(s.name)}</b></td><td class="n">${a.boys.sat}</td><td class="n">${a.girls.sat}</td><td class="n">${pct(a.boys.pass)}</td><td class="n">${pct(a.girls.pass)}</td><td class="n">${pct(a.boys.quality)}</td><td class="n">${pct(a.girls.quality)}</td><td class="n">${gap}</td></tr>`; }).join('')}</tbody></table></div>
-  <p class="muted" style="margin-bottom:0">Gap is in percentage points: positive = boys doing better, negative = girls doing better.</p></div>${staffDept}</div>`;
+  <p class="muted" style="margin-bottom:0">Gap is in ${isPrimarySchool() ? 'per cent' : 'percentage points'}: positive = boys doing better, negative = girls doing better.</p></div>${staffDept}</div>`;
 };
 
 /* ============ CLASS RANKING ============ */
 PAGE_FN.ranking = async () => {
   const c = curClass(); const head = pageHead('Class Ranking', 'Learners from highest to lowest.', printBtn()) + ctxBar(); if (!c) return head + needClass();
   const rows = computedClass(c.id).sort((a, b) => a.position - b.position), f3 = true;
-  return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>CLASS RANKING · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year} · Class size ${rows.length}</b><br><span class="muted">${f3 ? 'Ranked on points (position 1 is the best performer).' : 'Ranked on total marks.'}</span></p>
-  <div class="tw"><table class="zebra"><thead><tr><th class="n">POSITION</th><th>LEARNER NAME</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">SUBJECTS PASSED</th><th class="n">POINTS</th><th>RESULT</th></tr></thead><tbody>
+  return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>CLASS RANKING · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year} · Class size ${rows.length}</b><br><span class="muted">${f3 ? (isPrimarySchool() ? 'Ranked on total marks (position 1 is the best performer).' : 'Ranked on points (position 1 is the best performer).') : 'Ranked on total marks.'}</span></p>
+  <div class="tw"><table class="zebra"><thead><tr><th class="n">POSITION</th><th>LEARNER NAME</th><th class="n">SEX</th><th class="n">SUBJECTS SAT</th><th class="n">SUBJECTS PASSED</th><th class="n">${isPrimarySchool() ? 'TOTAL MARKS' : 'POINTS'}</th><th>RESULT</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td class="n"><b>${r.position}</b></td><td>${esc(r.name)}</td><td class="n">${r.sex || ''}</td><td class="n">${r.sat}</td><td class="n">${r.passed}</td><td class="n">${ptsShow(r.points)}</td><td>${r.achieved ? `<span class="res-ok">${RES_OK}</span>` : `<span class="res-bad">${RES_NO}</span>`}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
 
@@ -2277,11 +2277,11 @@ PAGE_FN.schedule = async () => {
   const c = curClass(); const head = pageHead('Mark Schedule & Ranking', 'Every learner, mark and position on one sheet.', printBtn() + `<button class="btn ghost noprint" data-rank>${S.byPos ? 'Sort by serial number' : 'Sort by position'}</button>` + (canDL() ? '<button class="btn ghost" id="csvSched">Download CSV</button>' : '')) + ctxBar(); if (!c) return head + needClass();
   const rows = computedClass(c.id), subs = subjectsOf(c.id); if (S.byPos) rows.sort((x, y) => x.position - y.position);
   return head + `<div class="printable"><div class="card">${schoolHeader()}<p class="center"><b>GRADE SCHEDULE · ${esc(classLabel(c))} · Term ${S.ctx.term}, ${S.ctx.year}</b> · Class teacher: ${esc(staffName(c.class_teacher_id))}</p>
-  <div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>SURNAME</th><th>FORENAME(S)</th><th class="n">SEX</th>${subs.map(s => `<th class="n">${esc(s.name)}</th>`).join('')}<th class="n">SAT</th><th class="n">PASSED</th><th class="n">POINTS</th><th class="n">POS</th><th>STATUS</th></tr></thead><tbody>
+  <div class="tw"><table class="zebra"><thead><tr><th class="n">SN</th><th>SURNAME</th><th>FORENAME(S)</th><th class="n">SEX</th>${subs.map(s => `<th class="n">${esc(s.name)}</th>`).join('')}<th class="n">SAT</th><th class="n">PASSED</th><th class="n">${isPrimarySchool() ? 'TOTAL MARKS' : 'POINTS'}</th><th class="n">POS</th><th>STATUS</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td class="n">${r.sn ?? ''}</td><td>${esc(r.surname)}</td><td>${esc(r.forenames)}</td><td class="n">${r.sex || ''}</td>${r.marks.map(m => `<td class="n ${m !== 'AB' && gradeOf(m, scaleArr()) === 5 ? 'g5' : ''}">${m === 'AB' ? 'AB' : (m == null ? '' : gradeOf(m, scaleArr()))}</td>`).join('')}<td class="n">${r.sat}</td><td class="n">${r.passed}</td><td class="n">${ptsShow(r.points)}</td><td class="n">${r.position}</td><td>${r.achieved ? RES_OK : RES_NO}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 };
 PAGE_AFTER.schedule = el => { const sort = $('[data-rank]', el); if (sort) sort.onclick = () => { S.byPos = !S.byPos; route(); }; const b = $('#csvSched'); if (!b) return; b.onclick = () => { if (!canDL()) return toast('Only administrators can download results', true); const c = curClass(), rows = computedClass(c.id), subs = subjectsOf(c.id); if (S.byPos) rows.sort((x, y) => x.position - y.position);
-  const lines = [['SN', 'Surname', 'Forenames', 'Sex', ...subs.map(s => s.name + ' (grade)'), 'Points', 'Position', 'Status'].map(csvCell).join(',')];
+  const lines = [['SN', 'Surname', 'Forenames', 'Sex', ...subs.map(s => s.name + ' (grade)'), isPrimarySchool() ? 'Total marks' : 'Points', 'Position', 'Status'].map(csvCell).join(',')];
   rows.forEach(r => lines.push([r.sn, r.surname, r.forenames, r.sex, ...r.marks.map(m => m === 'AB' ? 'AB' : (m == null ? '' : gradeOf(m, scaleArr()))), ptsShow(r.points), r.position, r.achieved ? RES_OK : RES_NO].map(csvCell).join(',')));
   download(`mark-schedule-${classLabel(c).replace(/\s+/g, '-')}-T${S.ctx.term}-${S.ctx.year}.csv`, lines.join('\n')); }; };
 
@@ -2338,7 +2338,7 @@ async function deleteClassList(cid) {
 /* ============ STAFF & SUBJECTS ============ */
 const purgeSub = async (t, sid) => { if (LIVE) { const { error } = await sb.from(t).delete().eq('subject_id', sid); if (error) throw error; } else { const r = await DB.select(t, { subject_id: sid }); for (const x of r) await DB.remove(t, x.id); } };
 PAGE_FN.staff = async () => {
-  const c = curClass(); const head = pageHead('Staff & Subjects', 'Pair each subject with its teacher. Position 1 is the first subject (English) used by the points rule.') + ctxBar(); if (!c) return head + needClass();
+  const c = curClass(); const head = pageHead('Staff & Subjects', `Pair each subject with its teacher. Position 1 is the first subject (English) used by the ${isPrimarySchool() ? 'competence' : 'points'} rule.`) + ctxBar(); if (!c) return head + needClass();
   const subs = subjectsOf(c.id), rows = computedClass(c.id), sc = scaleArr(), S9 = [...Array(9)].map((_, i) => subs.find(s => s.position === i + 1) || { position: i + 1 });
   const stat = S9.map((s, i) => { if (!s.id) return null; const idx = subs.indexOf(s); const a = subjectAnalysis(rows, idx, sc).all; return { a, status: subjectStatus(a, +S.school.min_pass_rate), check: !s.teacher_id ? 'NO TEACHER' : (S.staff.some(p => p.id === s.teacher_id) ? 'OK' : 'NOT IN STAFF LIST') }; });
   const ok = stat.filter(x => x && x.check === 'OK').length, tot = stat.filter(Boolean).length;
@@ -5366,7 +5366,6 @@ ${card('Class Control', [['classes', 'Create class'], ['schedule', 'Mark schedul
 ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print', 'Report cards']])}</div>
 <div class="two"><div class="box"><h3>Marks entered by class (%)</h3><div class="chart">${classes.map(c => { const v = done(c); return `<div class="col">${v}%<i style="height:${v * 1.4}px"></i>${esc(classLabel(c))}</div>`; }).join('') || 'No classes yet.'}</div></div>
 <div class="box"><h3>System Alerts</h3>${alerts.map(a => `<div class="al">${a[0]} ${a[1]}${link(a[2], 'Review')}</div>`).join('') || '<p class="muted">Nothing needs attention.</p>'}</div></div>
-<div class="box" style="text-align:center;margin-bottom:16px"><h3>Education Structure</h3>${[['Ministry of Education', 'National oversight and policy', '#0f2a55'], ['Provincial Education Office', 'Provincial oversight', '#235b85'], ['District Education Office', 'District monitoring and supervision', '#267c92'], ['School Management', 'Headteacher and deputy headteacher', '#168c80'], ['Teachers', 'Assessment and reporting'], ['Learners and Parents', 'Results and progress']].map(([t, d, c], i) => `${i ? '<div>↓</div>' : ''}<div style="max-width:${420 - i * 24}px;margin:4px auto;padding:10px;border-radius:10px;background:${c || '#e9eef3'};color:${c ? '#fff' : '#111'}"><div style="font-weight:700;text-transform:uppercase">${t}</div><small>${d}</small></div>`).join('')}</div>
 <div class="box"><h3>Classes</h3><div class="tw"><table><thead><tr><th>Class</th><th>Learners</th><th>Subjects</th><th>Class teacher</th><th>Marks</th></tr></thead><tbody>${classes.map(c => `<tr><td>${esc(classLabel(c))}</td><td>${learnersOf(c.id).length}</td><td>${subjectsOf(c.id).length}</td><td>${esc(staffName(c.class_teacher_id) || '—')}</td><td>${done(c)}%</td></tr>`).join('')}</tbody></table></div></div></div></div>`;
   };
   /* primary sign-up: list roles from the Ministry down to teachers */
