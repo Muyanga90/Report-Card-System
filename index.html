@@ -1116,13 +1116,25 @@ async function boot() {
   if (/^#\/(parent|request)($|\?)/.test(location.hash)) return route();
   if (LIVE) {
     const { data: { session } } = await sb.auth.getSession();
-    if (session) return afterLogin(session.user);
+    if (session) { askToContinue(session.user.email, () => afterLogin(session.user), () => sb.auth.signOut({ scope: 'local' })); }
     sb.auth.onAuthStateChange((ev, sess) => { if (ev === 'SIGNED_OUT') route(); });
     return route();
   }
   const who = lsGet('lme_demo_user', null);
-  if (who) { const p = demo.profiles.find(x => x.id === who); if (p) return enterApp(p); }
+  if (who) { const p = demo.profiles.find(x => x.id === who); if (p) askToContinue(p.email, () => enterApp(p), () => lsSet('lme_demo_user', null)); }
   route();
+}
+/* a saved sign-in is never used until the person presses a button */
+function askToContinue(who, go, forget) {
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9000;max-width:420px;margin:0 auto;padding:12px;border-radius:12px;background:#fff;color:#0f2a55;box-shadow:0 6px 24px rgba(0,0,0,.35);text-align:center';
+  bar.innerHTML = '<div style="margin-bottom:8px;overflow-wrap:anywhere"></div><button class="btn gold" data-go>Log in</button> <button class="btn ghost" data-other style="color:#0f2a55;border-color:#0f2a55">Use another account</button>';
+  bar.firstChild.textContent = 'Saved sign-in: ' + (who || 'your account');
+  const done = () => { clearInterval(watch); bar.remove(); };
+  const watch = setInterval(() => { if (S.profile) done(); }, 500); /* signed in through the form instead */
+  bar.querySelector('[data-go]').onclick = () => { done(); go(); };
+  bar.querySelector('[data-other]').onclick = async () => { done(); await forget(); location.hash = '#/login'; };
+  document.body.appendChild(bar);
 }
 async function afterLogin(user) {
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single();
@@ -5605,4 +5617,24 @@ function cbcBox(ratings, form) {
 })();
 </script>
 <style>body:not(.is-primary) a[data-k="competences"]{display:none!important}.slip.rc.a4f.cbc .rc-t td{height:24px}</style>
+<script id="primary-connection">
+(() => {
+  const isPrim = () => document.body.classList.contains('is-primary');
+  const dropped = e => /failed to fetch|networkerror|load failed/i.test(String((e && e.message) || e));
+  /* reading data is safe to repeat, so try up to three times before reporting a lost connection */
+  const read = DB.select.bind(DB);
+  DB.select = async (...args) => {
+    for (let n = 1; ; n++) {
+      try { return await read(...args); }
+      catch (e) { if (!isPrim() || n >= 3 || !dropped(e)) throw e; await new Promise(ok => setTimeout(ok, n * 1000)); }
+    }
+  };
+  const show = toast; let last = 0;
+  toast = (msg, bad) => {
+    if (!isPrim() || !dropped(msg)) return show(msg, bad);
+    if (Date.now() - last < 8000) return; /* one message, not a stack of them */
+    last = Date.now(); show('Connection lost. Check your internet, then refresh the page.', true);
+  };
+})();
+</script>
 </body></html>
