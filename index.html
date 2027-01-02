@@ -816,8 +816,8 @@ async function saveMember(tid, ids) {
   S.deptMem = S.deptMem || {}; S.deptMem[tid] = ids;
 }
 /* a teacher chooses only subjects of a department that has accepted them (schools with no departments choose from the school list) */
-const deptScope = () => role() === 'teacher' && (S.depts || []).length ? S.depts.filter(d => myDepts().includes(d.id)) : null;
-const deptPickCard = () => { const ds = S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const me = S.profile.id, mine = myDepts();
+const deptScope = () => role() === 'teacher' && !isPrimarySchool() && (S.depts || []).length ? S.depts.filter(d => myDepts().includes(d.id)) : null;
+const deptPickCard = () => { const ds = isPrimarySchool() ? [] : S.depts || []; if (role() !== 'teacher' || !ds.length) return ''; const me = S.profile.id, mine = myDepts();
   const state = d => mine.includes(d.id) ? 'approved' : reqStatus(me, d.id) === 'pending' ? 'pending' : reqStatus(me, d.id) === 'rejected' ? 'rejected' : '';
   const full = ds.filter(d => ['approved', 'pending'].includes(state(d))).length >= MAX_DEPTS;
   const notes = { approved: ' ✓ approved · locked', pending: ' · waiting for approval · locked', rejected: ' · not approved' };
@@ -1228,6 +1228,10 @@ async function route() {
   const key = h.split('?')[0]; const pg = PAGES.find(p => p.k === key) || PAGES.find(p => p.k === 'panel');
   if (isOver() && pg.k === 'home') { location.hash = '#/overview'; return; }
   if (!pageOK(pg)) { location.hash = '#/home'; return; }
+  /* primary schools work with sections, secondary schools with departments */
+  const prim = !!S.school && isPrimarySchool(); document.body.classList.toggle('is-primary', prim);
+  if (prim && pg.k === 'departments') { location.hash = '#/sections'; return; }
+  if (S.school && !prim && pg.k === 'sections') { location.hash = '#/departments'; return; }
   if (!$('#page')) renderShell();
   $$('#side a,#bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === pg.k)); $('#side').classList.remove('open');
   const oldEl = $('#page'), el = oldEl.cloneNode(false); oldEl.replaceWith(el); /* fresh element each render so page listeners never stack up */
@@ -2343,7 +2347,7 @@ PAGE_FN.staff = async () => {
   <div class="field"><label>PASS MARK (subject statistics)</label><input class="in-y" type="number" id="passMark" value="${S.school.pass_mark}" ${can('edit_subjects') ? '' : 'disabled'}></div><div class="field"><label>MINIMUM PASS RATE (%)</label><input class="in-y" type="number" id="minRate" value="${Math.round(S.school.min_pass_rate * 100)}" ${can('edit_subjects') ? '' : 'disabled'}></div></div>
   <h2>B. Subjects and their teachers</h2><p class="muted noprint">Subject statistics are in <a href="#/analysis">Results Analysis</a>.</p><div class="tw"><table class="green subjtab"><thead><tr><th>No.</th><th>SUBJECT</th><th>TEACHER</th><th>CHECK</th><th></th></tr></thead><tbody>
   ${S9.map((s, i) => { const st = stat[i]; return `<tr><td class="n" data-l="No.">${i + 1}</td><td data-l="Subject"><select class="in-b" data-sn="${i + 1}" disabled>${subjectOpts(s.name, (curClass() || {}).form)}</select></td><td data-l="Teacher"><select class="in-y" data-st="${i + 1}" disabled>${teacherOpts(s.teacher_id)}</select></td><td data-l="Check">${st ? `<span class="pill ${st.check === 'OK' ? 'ok' : 'warn'}">${st.check}</span>` : ''}</td><td data-l="">${adm && s.id ? `` : ''}</td></tr>`; }).join('')}</tbody></table></div>
-  ${adm ? `<p class="muted noprint">Change subjects in <a href="#/classes">Classes</a> and assign teachers in <a href="#/departments">Departments</a>.</p>` : ''}
+  ${adm ? `<p class="muted noprint">Change subjects in <a href="#/classes">Classes</a> and assign teachers in <a href="#/${isPrimarySchool() ? 'staff">Staff &amp; Subjects' : 'departments">Departments'}</a>.</p>` : ''}
   <div class="row mt"><span class="pill ${ok === tot && tot ? 'ok' : 'warn'}">${tot ? (ok === tot ? 'ALL SUBJECTS PAIRED' : 'CHECK PAIRING') : 'NO SUBJECTS YET'}</span><div style="flex:1"></div>${adm ? '<button class="btn gold" id="saveSubs">Save class settings</button>' : ''}</div></div></div>`;
 };
 function mountSubMgr(el) {
@@ -2812,7 +2816,7 @@ function deptApproval(d) {
 
 /* ---- My Marks: admitted to a department, then pick a class and tick the subjects you teach ---- */
 /* only a primary school that has set up no departments has nothing to be admitted to */
-const deptNeeded = () => (S.depts || []).length > 0 || !isPrimarySchool();
+const deptNeeded = () => !isPrimarySchool();
 const inMyDept = (cid, name) => !deptNeeded() || (S.depts || []).some(d => myDepts().includes(d.id) && inDept(d, cid, name));
 const pickSubjects = cid => {
   const c = S.classes.find(x => x.id === cid); if (!c) return '<p class="muted">Choose a class above to see its subjects.</p>';
@@ -2959,6 +2963,7 @@ async function seedDepartments(schoolId, level) {
   catch (e) { console.warn('Could not add the required departments', e); }
 }
 async function loadDepts() {
+  if (isPrimarySchool()) { S.depts = []; S.deptMem = {}; return; } /* primary schools have no departments */
   const sid = S.school.id; let cfgFailed = false;
   const cfg = async () => {
     if (LIVE) { const { data, error } = await sb.from('audit_log').select('*').eq('school_id', sid).eq('action', 'dept.config').order('at', { ascending: false }).limit(1); if (error) throw error; return data[0]; }
@@ -4034,54 +4039,6 @@ const MI = {
   swap: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
   lock: '<rect x="4" y="10.5" width="16" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3M12 15v2"/>'
 };
-/* ============ REVIEWS: like / dislike, rating out of 10, comment ============ */
-const RV_BANDS = [[9, 'Professional'], [7, 'Good'], [5, 'Standard'], [3, 'Below standard'], [0, 'Poor']];
-const rvBand = n => RV_BANDS.find(b => Math.round(n) >= b[0])[1];
-function reviewsHTML() {
-  return `<section class="rv" id="rvBox"><h2>Reviews</h2><p>Do you like this system? Tell us what you think and rate it out of 10.</p>
-  <div class="rv-score" id="rvScore">Loading reviews&hellip;</div>
-  <form id="rvForm"><div class="rv-pick"><label><input type="radio" name="liked" value="1" required> I like it</label><label><input type="radio" name="liked" value="0"> I don't like it</label></div>
-    <label>Rating out of 10<select name="rating" required><option value="">Choose a rating</option>${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}">${n} - ${rvBand(n)}</option>`).join('')}</select></label>
-    <label>Your name (optional)<input name="name" maxlength="40"></label>
-    <label>Your opinion<textarea name="comment" maxlength="500" rows="3" required></textarea></label>
-    <p class="rv-note">Everyone can read your review, so do not include a learner's name or access code.</p>
-    <button class="rv-send">Send review</button></form>
-  <p class="rv-key">9&ndash;10 Professional, 7&ndash;8 Good, 5&ndash;6 Standard, 3&ndash;4 Below standard, 1&ndash;2 Poor</p>
-  <div id="rvList"></div></section>`;
-}
-async function rvRows() {
-  if (!LIVE) return lsGet('rv_demo', []);
-  const { data, error } = await sb.from('reviews').select('*').order('created_at', { ascending: false }).limit(1000);
-  if (error) throw error; return data;
-}
-async function rvLoad() {
-  const score = $('#rvScore'), list = $('#rvList'); if (!score) return;
-  try {
-    const r = await rvRows(), avg = r.reduce((a, x) => a + x.rating, 0) / (r.length || 1), likes = r.filter(x => x.liked).length;
-    score.innerHTML = r.length ? `<b>${avg.toFixed(1)}<small>/10</small></b><span><strong>${rvBand(avg)}</strong><br>${r.length} review${r.length > 1 ? 's' : ''}: ${likes} like it, ${r.length - likes} don't</span>` : 'No reviews yet. Be the first.';
-    list.innerHTML = r.slice(0, 20).map(x => `<article><header><b>${esc(x.name || 'Anonymous')}</b><span>${x.liked ? 'Likes it' : "Doesn't like it"}, ${x.rating}/10 ${rvBand(x.rating)}</span></header><p>${esc(x.comment)}</p>${isSuper() ? `<button type="button" data-rvdel="${esc(x.id)}">Delete</button>` : ''}</article>`).join('');
-  } catch { score.textContent = 'Reviews are not available right now.'; list.innerHTML = ''; }
-}
-document.addEventListener('submit', async e => {
-  if (e.target.id !== 'rvForm') return; e.preventDefault();
-  const f = e.target, btn = f.querySelector('button'), d = new FormData(f);
-  const row = { name: d.get('name').trim(), liked: d.get('liked') === '1', rating: +d.get('rating'), comment: d.get('comment').trim() };
-  if (!row.comment) return toast('Please write your opinion', true);
-  btn.disabled = true;
-  try {
-    if (LIVE) { const { error } = await sb.from('reviews').insert(row); if (error) throw error; }
-    else lsSet('rv_demo', [{ ...row, id: String(Date.now()) }, ...lsGet('rv_demo', [])]);
-    f.reset(); toast('Thank you for your review'); await rvLoad();
-  } catch { toast('Your review was not sent. Please try again.', true); }
-  btn.disabled = false;
-});
-document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-rvdel]'); if (!b || !confirm('Delete this review?')) return;
-  if (LIVE) { const { data, error } = await sb.from('reviews').delete().eq('id', b.dataset.rvdel).select(); if (error || !data.length) return toast('Could not delete the review', true); }
-  else lsSet('rv_demo', lsGet('rv_demo', []).filter(x => x.id !== b.dataset.rvdel));
-  rvLoad();
-});
-new MutationObserver(() => { const box = $('#rvBox'); if (box && !box.dataset.on) { box.dataset.on = 1; rvLoad(); } }).observe(document.getElementById('root'), { childList: true, subtree: true });
 const pickedLevel = () => { try { return localStorage.getItem('lme_level') === 'primary' ? 'primary' : 'secondary'; } catch { return window.lmeLevel || 'secondary'; } };
 document.addEventListener('change', e => { if (e.target.id !== 'lvlPick') return; window.lmeLevel = e.target.value; try { localStorage.setItem('lme_level', e.target.value); } catch { } if (!S.profile) route(); });
 /* the landing page is rebuilt from PUB_CTA, so show the saved choice again */
@@ -4111,20 +4068,6 @@ function landingHero(m, cta) {
       <footer class="ls-foot">RESULTS TODAY. A STRONGER NATION TOMORROW.</footer></article></div>
     <div class="lcta">${slides.length > 1 ? `<div class="ldots">${slides.map((_, i) => `<b class="${i ? '' : 'on'}"></b>`).join('')}</div>` : ''}${cta}</div></section>`;
 }
-const CBC_SECTIONS = [
-  ['Primary Section', 'Grades 1 to 6', 'This is where curiosity takes root. Lower Primary (Grades 1–3) builds reading, numbers and creativity. Upper Primary (Grades 4–6) opens up languages, mathematics, science, social studies, technology, home economics and the arts.', 'A child who can read a medicine label, count change and ask why is already putting school to work.'],
-  ['Secondary Section', 'Forms 1 to 4', 'This is where talent finds direction. Learners build a broad foundation, then follow pathways that match their abilities and interests, ready for further study, skills training and work.', 'A young person who can test an idea, manage money and lead a team leaves school ready to build something.']
-];
-const CBC_LIFE = [
-  ['On the farm', 'Apply science to soil, water and crops to grow more and waste less.'],
-  ['In business', 'Use mathematics to price goods, keep records and turn a skill into an income.'],
-  ['At home', 'Make informed choices about health, nutrition, safety and money.'],
-  ['In the community', 'Listen, work as a team, care for the environment and help solve local problems.']
-];
-const cbcHTML = () => `<section style="max-width:1000px;margin:18px auto;padding:0 12px">
-  <div class="card" style="text-align:center"><h2>Learn it. Do it. Live it.</h2><p>Education opens doors. It gives a child a voice, a family new choices and a nation the people it needs: teachers, nurses, farmers, engineers and leaders.</p><p>Zambia’s Competence-Based Curriculum (CBC) takes learning beyond memorising. It asks: <b>what can you do with what you know?</b></p></div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px">${CBC_SECTIONS.map(([t, g, about, use]) => `<div class="card" style="margin:0;border-top:5px solid var(--gold)"><h2>${t}</h2><p><b>${g}</b></p><p>${about}</p><p>${use}</p></div>`).join('')}</div>
-  <div class="card" style="margin-top:14px"><h2 style="text-align:center">CBC in real life</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px">${CBC_LIFE.map(([t, d]) => `<div><h3>${t}</h3><p>${d}</p></div>`).join('')}</div><p style="text-align:center"><b>Every learner has something to offer. Our task is to help them discover it.</b></p></div></section>`;
 async function renderPublic(key) {
   if (key === 'login') return authScreen();
   if (key === 'request') return renderTransferRequest();
@@ -4140,8 +4083,7 @@ async function renderPublic(key) {
     <div class="pub-cta" style="padding-top:6px"><a class="pub-link" href="#/">&larr; Back to welcome page</a></div><div class="pub-foot">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div>`);
   const m = await getMedia();
   pubShell(`<div class="landing">${landingHero(m, PUB_CTA)}
-    ${cbcHTML()}
-    ${reviewsHTML()}${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
+    ${inspireHTML()}<div class="pub-foot" style="padding-top:26px">Republic of Zambia &middot; Ministry of Education &middot; Termly Report Form System</div></div>`);
   startQuotes(); startSlides();
 }
 DB.requestTransfer = async d => {
@@ -4221,7 +4163,7 @@ function startSlides() {
   window._st = setInterval(() => { if (!$('.lslides')) return clearInterval(window._st); go((i + 1) % sl.length); }, 6500);
   $$('.ldots b').forEach((d, k) => d.onclick = () => { go(k); });
 }
-PAGE_FN.home = async () => landingHero(await getMedia(), role() === 'teacher' ? APP_CTA.replace('#/panel', '#/mymarks').replace('Open Control Panel', 'Enter My Marks') : APP_CTA) + reviewsHTML();
+PAGE_FN.home = async () => landingHero(await getMedia(), role() === 'teacher' ? APP_CTA.replace('#/panel', '#/mymarks').replace('Open Control Panel', 'Enter My Marks') : APP_CTA);
 PAGE_AFTER.home = () => startSlides();
 function startQuotes() {
   clearInterval(window._qt); let i = 0;
@@ -4649,17 +4591,6 @@ body.phone #menubar .menu-all{display:flex;width:100%;min-height:46px;justify-co
 .lshow-wrap~.lcta{padding:0 10px 14px}.lshow-wrap~.lcta .ldots{margin-bottom:8px}
 @media(max-width:760px){.lshow-wrap{padding:6px}.lshow-wrap~.lcta{padding-right:138px}.lshow-wrap~.lcta .pub-note{display:none}.ls-top{padding:9px 10px}}
 </style>
-<style id="reviews-css">
-.rv{width:min(940px,calc(100% - 24px));margin:28px auto 0;box-sizing:border-box;background:#fff;color:#1c241d;border-top:6px solid #F7861E;border-radius:6px;padding:22px clamp(16px,4vw,44px)}
-.rv h2{font:700 1.6rem Georgia,serif;color:#0F4A1F;margin:0 0 4px}
-.rv-score{display:flex;gap:16px;align-items:center;margin:14px 0}.rv-score b{font:700 2.6rem Georgia,serif;color:#0F4A1F}.rv-score small{font-size:1.1rem}.rv-score strong{color:#C2600A;font-size:1.1rem}
-.rv form{display:grid;gap:12px}.rv form>label{display:grid;gap:4px;font-weight:700}
-.rv input:not([type=radio]),.rv select,.rv textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b9c8ba;border-radius:6px;background:#fff;color:#1c241d}
-.rv-pick{display:flex;gap:10px;flex-wrap:wrap}.rv-pick label{border:1px solid #b9c8ba;border-radius:6px;padding:10px 14px;cursor:pointer}
-.rv-note,.rv-key{font-size:.85rem;color:#5f6b7a;margin:0}.rv-key{margin-top:12px}
-.rv-send{justify-self:start;background:#1B6B2F;color:#fff;border:0;border-radius:6px;padding:11px 22px;font:700 1rem inherit;font-family:inherit;cursor:pointer}
-.rv article{border-top:1px solid #e3e8e2;padding:12px 0;margin-top:8px;overflow-wrap:anywhere}.rv article header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}.rv article header span{color:#C2600A}.rv article p{margin:6px 0 0;white-space:pre-line}
-</style>
 <style id="home-premium">
 :root{color-scheme:only light}
 /* text-size and zoom buttons stay off the welcome page */
@@ -4765,7 +4696,7 @@ body.phone .page .card .lc,body.phone .page .card .tw{text-align:left}
   /* teacher: step 1 choose the class, step 2 choose the subject */
   PAGE_FN.choose = async () => {
     await loadLocks(); await loadDepts(); await loadSchoolData();
-    const help = '<div class="card"><h2>Need help?</h2><p>Ask your head of department to choose for you. They open <a href="#/departments">Departments</a>, then use <b>Subject allocations</b>.</p></div>';
+    const help = isPrimarySchool() ? '<div class="card"><h2>Need help?</h2><p>Ask your senior teacher.</p></div>' : '<div class="card"><h2>Need help?</h2><p>Ask your head of department to choose for you. They open <a href="#/departments">Departments</a>, then use <b>Subject allocations</b>.</p></div>';
     const sc = deptScope();
     if (sc && !sc.length) return pageHead('Choose My Subjects', 'First join your department.') + deptPickCard() + help;
     const ch = claimChoices(''), ids = S.classes.filter(c => ch.some(o => o.t.startsWith(classLabel(c) + ' — ')));
@@ -5516,7 +5447,7 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
 <script id="senior-teachers">
 (() => {
   const at = PAGES.findIndex(p => p.k === 'departments');
-  PAGES.splice(at + 1, 0, { k: 'sections', t: 'Senior Teachers', i: 'users', r: ['super_admin', 'school_admin'] });
+  PAGES.splice(at + 1, 0, { k: 'sections', t: 'Sections', i: 'users', r: ['super_admin', 'school_admin'] });
   TEACHER_PAGES.push('sections');
   const manages = () => isAdmin() || S.isDep;
   let list = [];
@@ -5562,7 +5493,7 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
   PAGE_FN.sections = async () => {
     await load();
     const shown = manages() ? list : list.filter(s => s.senior_id === S.profile.id);
-    return pageHead('Senior Teachers', manages() ? 'Create sections, appoint senior teachers and assign classes.' : 'Assign classes to the teachers in your section.')
+    return pageHead('Sections', manages() ? 'Create sections, appoint senior teachers and assign classes.' : 'Assign classes to the teachers in your section.')
       + (manages() ? '<div class="card"><div class="field"><label>New section name</label><input id="secName" maxlength="40" placeholder="e.g. Lower Primary"></div><button class="btn gold" data-add>Add section</button></div>' : '')
       + (shown.map(card).join('') || `<div class="card"><p class="muted">${manages() ? 'Add your first section above.' : 'You have not been appointed as a senior teacher. Ask your head teacher.'}</p></div>`);
   };
@@ -5588,14 +5519,28 @@ ${card('Results', [['results', 'Enter marks'], ['analysis', 'Analysis'], ['print
       const s = e.target.closest('[data-assign]'); if (!s) return;
       guard(async () => {
         try {
-          if (LIVE) { const { error } = await sb.rpc('senior_assign_class', { p_class: s.dataset.assign, p_teacher: s.value }); if (error) throw error; }
-          else await DB.update('classes', s.dataset.assign, { class_teacher_id: s.value || null });
+          await loadOffers();
+          const c = S.classes.find(x => x.id === s.dataset.assign);
+          if (LIVE) { const { error } = await sb.rpc('senior_assign_class', { p_class: c.id, p_teacher: s.value, p_subjects: classSubs(c) }); if (error) throw error; }
+          else {
+            await syncClassRows(c);
+            await DB.update('classes', c.id, { class_teacher_id: s.value || null });
+            for (const r of await DB.select('class_subjects', { school_id: S.school.id })) if (r.class_id === c.id) await DB.update('class_subjects', r.id, { teacher_id: s.value || null });
+          }
           await DB.audit('section.assign', JSON.stringify({ class_id: s.dataset.assign, teacher_id: s.value }));
-          toast('Class teacher saved');
+          toast(s.value ? 'Class teacher saved with all the class subjects' : 'Class teacher and subject teachers cleared');
         } finally { route(); }
       });
     });
   };
 })();
+</script>
+<style>body.is-primary a[data-k="departments"],body.is-primary a[href="#/departments"],body.is-primary #haDept,body:not(.is-primary) a[data-k="sections"]{display:none!important}</style>
+<script id="no-primary-departments">
+new MutationObserver(() => {
+  if (pickedLevel() === 'primary') document.querySelectorAll('#a_type option[value="hod"]').forEach(o => o.remove());
+  if (!document.body.classList.contains('is-primary')) return;
+  document.querySelectorAll('th').forEach(th => { if (th.textContent !== 'DEPARTMENT') return; const i = th.cellIndex; [...th.closest('table').rows].forEach(r => r.cells[i] && r.cells[i].remove()); });
+}).observe(document.body, { childList: true, subtree: true });
 </script>
 </body></html>
